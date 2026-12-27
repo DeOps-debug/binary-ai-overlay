@@ -225,7 +225,7 @@ class CaptureService : Service() {
                 val newsEvents = listOf("Экономический календарь не подключён. Не выдумывай события и не утверждай, что новостной фон чистый.")
                 publishStatus("OpenRouter: четыре агента анализируют изображение напрямую; локальные фильтры отключены.")
                 val volatilityAtrPercent: Double? = null
-                val result = FourAgentDeepSeekEngine.analyze(
+                val result = FourAgentOpenRouterEngine.analyze(
                     apiKey = key,
                     model = model,
                     pair = pair,
