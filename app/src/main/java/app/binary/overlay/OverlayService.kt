@@ -6,6 +6,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.res.ColorStateList
 import android.graphics.BitmapFactory
 import android.graphics.PixelFormat
 import android.os.Build
@@ -137,8 +138,10 @@ class OverlayService : Service() {
 
         val selectors = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         pairButton = Button(this).apply {
-            textSize = 11f
-            minHeight = 30
+            textSize = 10f
+            setTextColor(0xFFFFFFFF.toInt())
+            backgroundTintList = ColorStateList.valueOf(0xFF34465E.toInt())
+            minHeight = 28
             setPadding(3, 0, 3, 0)
             setOnClickListener {
                 showSelectionDialog("Валютная пара", PAIRS, pairIndex) { selected ->
@@ -146,10 +149,12 @@ class OverlayService : Service() {
                 }
             }
         }
-        selectors.addView(pairButton!!, LinearLayout.LayoutParams(0, 32, 1f).apply { marginEnd = 4 })
+        selectors.addView(pairButton!!, LinearLayout.LayoutParams(0, 30, 1f).apply { marginEnd = 4 })
         frameButton = Button(this).apply {
-            textSize = 11f
-            minHeight = 38
+            textSize = 10f
+            setTextColor(0xFFFFFFFF.toInt())
+            backgroundTintList = ColorStateList.valueOf(0xFF34465E.toInt())
+            minHeight = 28
             setPadding(3, 0, 3, 0)
             setOnClickListener {
                 showSelectionDialog("Таймфрейм", FRAMES, frameIndex) { selected ->
@@ -157,13 +162,15 @@ class OverlayService : Service() {
                 }
             }
         }
-        selectors.addView(frameButton!!, LinearLayout.LayoutParams(0, 40, 1f))
+        selectors.addView(frameButton!!, LinearLayout.LayoutParams(0, 30, 1f))
         root.addView(selectors)
 
         val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         autoButton = Button(this).apply {
-            textSize = 11f
-            minHeight = 32
+            textSize = 10f
+            setTextColor(0xFFFFFFFF.toInt())
+            backgroundTintList = ColorStateList.valueOf(0xFF245A49.toInt())
+            minHeight = 28
             setOnClickListener {
                 if (autoRunning) {
                     autoRunning = false
@@ -182,17 +189,19 @@ class OverlayService : Service() {
                 updateAutoButton()
             }
         }
-        actions.addView(autoButton!!, LinearLayout.LayoutParams(0, 40, 1f).apply { marginEnd = 4 })
+        actions.addView(autoButton!!, LinearLayout.LayoutParams(0, 30, 1f).apply { marginEnd = 4 })
         actions.addView(Button(this).apply {
             text = "ДЕТАЛИ"
-            textSize = 11f
-            minHeight = 40
+            textSize = 10f
+            setTextColor(0xFFFFFFFF.toInt())
+            backgroundTintList = ColorStateList.valueOf(0xFF34465E.toInt())
+            minHeight = 28
             setOnClickListener { showDetails() }
         }, LinearLayout.LayoutParams(0, 40, 1f))
         root.addView(actions)
 
         params = WindowManager.LayoutParams(
-            (resources.displayMetrics.density * 200).toInt(),
+            (resources.displayMetrics.density * 176).toInt(),
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
