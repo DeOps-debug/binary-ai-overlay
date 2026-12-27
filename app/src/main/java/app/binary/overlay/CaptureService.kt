@@ -118,7 +118,7 @@ class CaptureService : Service() {
                 frameCount++
                 if (frameCount == 1L || frameCount % 30L == 0L) {
                     val visual = FrameAnalyzer.summarize(this@CaptureService, image)
-                    publishStatus("Кадр $frameCount • область графика: ${visual.redPercent}% красных / ${visual.greenPercent}% зелёных пикселей • сигнал не рассчитан")
+                    publishStatus("Кадр $frameCount • красный/зелёный цвет: ${visual.redPercent}%/${visual.greenPercent}% • цветные группы: ${visual.redGroups}/${visual.greenGroups} • крайняя: ${visual.lastGroup} • это не свечи и не сигнал")
                 }
                 // Only transient color statistics are calculated; screenshots are not saved.
             } finally {
