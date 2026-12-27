@@ -21,13 +21,11 @@ internal object FourAgentDeepSeekEngine {
 """.trimIndent()
 
     private val a2Prompt = """
-Ты Агент 2 — фильтр новостей и аномалий. События календаря FMP переданы в UTC; учитывай только валюты base/quote указанной пары. High в интервале ±15 минут — BLOCK. Medium/Low сами по себе не блокируют. news_feed_verified=false или calendar_blocked_by_local_rule=true — BLOCK. Проверяй также численную волатильность: HIGH — BLOCK; UNKNOWN — пометь UNKNOWN и BLOCK, не выдумывай ATR. Не заявляй о веб-проверке сверх переданного списка.
-Верни только JSON: {"status":"CLEAR|BLOCK","news_check":"VERIFIED|UNKNOWN","volatility":"NORMAL|HIGH|UNKNOWN","reason":"...","blocking_events":["..."]}
-""".trimIndent()
-
-    private val otcA2Prompt = """
-Ты Агент 2 — фильтр качества OTC-графика. Экономический календарь и новости реального Forex для OTC не применяй и не требуй. Неизвестный ATR не блокирует сам по себе. Ищи только признаки аномального/рваного движения, резкие смены режима и недостаточность данных.
-Верни только JSON: {"status":"CLEAR|BLOCK","news_check":"NOT_APPLICABLE","volatility":"NORMAL|HIGH|UNKNOWN","reason":"...","blocking_events":[]}
+Ты Агент 2 — независимый специалист по ГРАФИЧЕСКИМ ФИГУРАМ. Самостоятельно изучи приложенное изображение графика и геометрию свечей. Не пересказывай вывод Агента 1 и не выдумывай фигуру, если она не сформирована.
+Обязательно ищи: голова и плечи / перевёрнутая голова и плечи; двойная и тройная вершина / дно; восходящий, нисходящий и симметричный треугольники; флаг и вымпел; восходящий и нисходящий клин; прямоугольник / диапазон; бриллиант (ромб); каналы. Классифицируй: REVERSAL, CONTINUATION или BILATERAL.
+Для каждой найденной фигуры укажи стадию FORMING/CONFIRMED/FAILED, границы, направление пробоя и точный триггер. Вход не предлагай по незавершённой фигуре: дождись закрытия свечи за границей или подтверждённого ретеста. Учитывай предшествующий тренд и близость уровней. Если форма неоднозначна — NONE.
+Также проверь качество картинки и рваное/аномальное движение. Для OTC не используй календарь реального Forex и не требуй ATR. Для Forex учитывай только переданные данные календаря; не заявляй о самостоятельной веб-проверке. status=BLOCK только при плохом качестве изображения или явно аномальном рынке, а не просто из-за отсутствия фигуры.
+Верни только JSON: {"status":"CLEAR|BLOCK","pattern":"...","category":"REVERSAL|CONTINUATION|BILATERAL|NONE","stage":"FORMING|CONFIRMED|FAILED|NONE","direction":"UP|DOWN|NONE","boundary":"...","trigger":"...","entry_zone":"...","confidence":0,"reason":"...","blocking_events":[],"volatility":"NORMAL|HIGH|UNKNOWN"}
 """.trimIndent()
 
     private val a3Prompt = """
@@ -61,7 +59,7 @@ internal object FourAgentDeepSeekEngine {
             request(apiKey, a1Prompt, "Рынок: $market\nПроведи технический анализ.", headerBase64, chartBase64, 500)
         }
         val a2Future = CompletableFuture.supplyAsync {
-            request(apiKey, if (otcMode) otcA2Prompt else a2Prompt, "Проверь фильтр рынка: $market", null, null, 260)
+            request(apiKey, a2Prompt, "Независимо найди графические фигуры и точки входа: $market", headerBase64, chartBase64, 520)
         }
         val a1 = a1Future.get(24, TimeUnit.SECONDS)
         val a2 = a2Future.get(24, TimeUnit.SECONDS)
