@@ -122,15 +122,28 @@ class CaptureService : Service() {
                 if(frameCount==1L||frameCount%10L==0L){
                     val summary=FrameAnalyzer.summarize(this@CaptureService,image)
                     latestCandleData=summary.candleData
+                    val learnedOutcome=OnlineOutcomeLearner.onFrame(this@CaptureService,summary.candleData)
+                    val learningNotice=if(learnedOutcome!=null) {
+                        if(learnedOutcome.success!=null) {
+                            PatternLearning.record(this@CaptureService,learnedOutcome.patterns,learnedOutcome.success)
+                            " • АВТООБУЧЕНИЕ: ${if(learnedOutcome.success) "успех" else "ошибка"} (выборка ${learnedOutcome.total})"
+                        } else " • исход неоднозначен, пример не обучал модель"
+                    } else ""
                     latestImageBase64=makeChartImage(image)
                     latestFullScreenBase64=makeFullScreenImage(image)
+                    if(frameCount%60L==0L) {
+                        val scan=SetupScanner.scan(this@CaptureService,summary.candleData)
+                        ChartAnnotationRenderer.render(this@CaptureService,latestImageBase64 ?: "",summary.candleData,scan)?.let { path ->
+                            getSharedPreferences("binary_overlay",MODE_PRIVATE).edit().putString("last_chart_annotation",path).apply()
+                        }
+                    }
                     if(frameCount==1L || frameCount%60L==0L) {
                         latestScreenText=recognizeScreenText(image)
                         extractCurrencyPair(latestScreenText)?.let { latestDetectedPair=it }
                     }
                     val pair=latestDetectedPair ?:getSharedPreferences("binary_overlay",MODE_PRIVATE).getString("selected_pair","EUR/USD")
                     val tf=getSharedPreferences("binary_overlay",MODE_PRIVATE).getString("selected_timeframe","1m")
-                    publishStatus("График готов • $pair • $tf • обнаружено свечей: ${summary.candles} • автопоиск активен")
+                    publishStatus("График готов • $pair • $tf • обнаружено свечей: ${summary.candles} • автопоиск активен$learningNotice")
                     if(frameCount==1L && autoSearchEnabled) runForecast()
                 }
             }catch(e:Exception){publishStatus("Ошибка распознавания кадра: "+e.javaClass.simpleName)}
@@ -309,6 +322,9 @@ class CaptureService : Service() {
                 // Несовпадение пары/таймфрейма остаётся отдельным критическим предупреждением.
                 val blocked=pairMismatch || timeframeMismatch
                 val action=if(blocked || requestedAction=="WAIT" || (autoSearchEnabled && (confidence<70 || quality=="POOR"))) "WAIT" else requestedAction
+                val calibratedMovement=if(action=="BUY" || action=="SELL") OnlineOutcomeLearner.calibratedMovementPercent(this,action,confidence,local) else null
+                val calibrationText=if(calibratedMovement!=null) "ОЦЕНКА ДВИЖЕНИЯ ПО АВТООБУЧЕНИЮ: $calibratedMovement% (по ${OnlineOutcomeLearner.status(this)})" else OnlineOutcomeLearner.status(this)
+                if(action=="BUY" || action=="SELL") OnlineOutcomeLearner.arm(this,action,confidence,local,timeframe,expiry,candleData)
                 if(detectedPair!=null) getSharedPreferences("binary_overlay",MODE_PRIVATE).edit().putString("selected_pair",detectedPair).apply()
                 getSharedPreferences("binary_overlay",MODE_PRIVATE).edit().putString("last_signal_direction",action).putLong("last_signal_at",System.currentTimeMillis()).apply()
                 val label=when(action){"BUY"->"ПОКУПКА / ВВЕРХ";"SELL"->"ПРОДАЖА / ВНИЗ";else->"НЕТ СДЕЛКИ"}
@@ -322,9 +338,9 @@ class CaptureService : Service() {
                 val blockReason=warnings
                 val reasons=result.optJSONArray("reasons")?.let{arr->(0 until arr.length()).joinToString("; "){arr.optString(it)}}?:""
                 val invalid=result.optJSONArray("invalidations")?.let{arr->(0 until arr.length()).joinToString("; "){arr.optString(it)}}?:""
-                publishStatus("$label • $pairSeen • $tfSeen\nУВЕРЕННОСТЬ МОДЕЛИ: $confidence% (не статистическая вероятность)\nВход: $entry • Экспирация: $expiry\n$setup\n$blockReason\nПричины: $reasons\nОтмена: $invalid\nКачество данных: $quality")
+                publishStatus("$label • $pairSeen • $tfSeen\nУВЕРЕННОСТЬ МОДЕЛИ: $confidence% (не статистическая вероятность)\n$calibrationText\nВход: $entry • Экспирация: $expiry\n$setup\n$blockReason\nПричины: $reasons\nОтмена: $invalid\nКачество данных: $quality")
                 if(autoSearchEnabled && (action=="WAIT" || confidence<70 || quality=="POOR")){ publishStatus("АВТОПОИСК • подходящей точки пока нет\nСледующая проверка через 3 секунды\n$pairSeen • $tfSeen\nУверенность последней оценки: $confidence%") ; scheduleNextAutoScan() }
-                else if(autoSearchEnabled && (action=="BUY" || action=="SELL")){ autoSearchEnabled=false; autoHandler.removeCallbacks(autoRunnable); publishStatus("$label • ТОЧКА ВХОДА НАЙДЕНА • автопоиск остановлен\n$pairSeen • $tfSeen\nУВЕРЕННОСТЬ МОДЕЛИ: $confidence%\n$entry • $expiry\n$setup\n$blockReason") }
+                else if(autoSearchEnabled && (action=="BUY" || action=="SELL")){ autoSearchEnabled=false; autoHandler.removeCallbacks(autoRunnable); publishStatus("$label • ТОЧКА ВХОДА НАЙДЕНА • автопоиск остановлен\n$pairSeen • $tfSeen\nУВЕРЕННОСТЬ МОДЕЛИ: $confidence%\n$calibrationText\n$entry • $expiry\n$setup\n$blockReason") }
             }catch(e:Exception){
                 lastAutoFingerprint=null
                 val diagnostic = "ОШИБКА ПРОГНОЗА: " + (e.message ?: e.javaClass.simpleName)
