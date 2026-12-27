@@ -36,7 +36,7 @@ class OverlayService : Service() {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (intent?.action != CaptureService.ACTION_CAPTURE_STATUS) return
             val message = intent.getStringExtra(CaptureService.EXTRA_STATUS) ?: return
-            val firstLine = message.substringBefore("\\n")
+            val firstLine = message.substringBefore("\n")
             if (firstLine.contains("ВВЕРХ") || firstLine.contains("ВНИЗ") || firstLine.contains("НЕТ СДЕЛКИ")) {
                 signalView?.text = firstLine
                 signalView?.setTextColor(when {
@@ -44,7 +44,7 @@ class OverlayService : Service() {
                     firstLine.contains("ВНИЗ") -> 0xFFFF7777.toInt()
                     else -> 0xFFFFD166.toInt()
                 })
-                statusView?.text = message.substringAfter("\\n", "")
+                statusView?.text = message.substringAfter("\n", "")
             } else {
                 signalView?.text = "АНАЛИЗ: ОЖИДАНИЕ"
                 signalView?.setTextColor(0xFFFFFFFF.toInt())
