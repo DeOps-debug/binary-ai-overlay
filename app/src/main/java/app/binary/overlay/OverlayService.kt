@@ -90,6 +90,18 @@ class OverlayService : Service() {
         }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         root.addView(selectors)
         root.addView(Button(this).apply {
+            text = "АВТОПОИСК ТОЧКИ ВХОДА"
+            setOnClickListener {
+                val key = SecureKeyStore.read(this@OverlayService)
+                if (key.isNullOrBlank()) statusView?.text = "Сначала добавь DeepSeek API-ключ в настройках приложения"
+                else { statusView?.text = "Автопоиск включён • повторный анализ каждые 20 секунд"; sendBroadcast(Intent(CaptureService.ACTION_AUTO_START).setPackage(packageName)) }
+            }
+        })
+        root.addView(Button(this).apply {
+            text = "ОСТАНОВИТЬ АВТОПОИСК"
+            setOnClickListener { sendBroadcast(Intent(CaptureService.ACTION_AUTO_STOP).setPackage(packageName)) }
+        })
+        root.addView(Button(this).apply {
             text = "ПРОГНОЗИРОВАТЬ • DeepSeek"
             setOnClickListener {
                 val key = SecureKeyStore.read(this@OverlayService)
