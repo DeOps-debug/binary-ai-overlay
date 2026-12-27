@@ -327,7 +327,7 @@ class CaptureService : Service() {
             .putString("last_local_analysis",local.summary).apply()
         aiExecutor.execute{
             try{
-                publishStatus("DeepSeek Vision анализирует $pair • $timeframe…")
+                publishStatus("4 АГЕНТА DEEPSEEK АНАЛИЗИРУЮТ $pair • $timeframe…")
                 val newsFeedVerified = prefs.getBoolean("news_calendar_verified", false)
                 val newsEvents = prefs.getString("news_events_json", null)?.let { raw ->
                     try {
