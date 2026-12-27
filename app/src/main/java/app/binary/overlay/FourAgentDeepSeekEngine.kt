@@ -25,6 +25,11 @@ internal object FourAgentDeepSeekEngine {
 Верни только JSON: {"status":"CLEAR|BLOCK","news_check":"VERIFIED|UNKNOWN","volatility":"NORMAL|HIGH|UNKNOWN","reason":"...","blocking_events":["..."]}
 """.trimIndent()
 
+    private val otcA2Prompt = """
+Ты Агент 2 — фильтр качества OTC-графика. Экономический календарь и новости реального Forex для OTC не применяй и не требуй. Неизвестный ATR не блокирует сам по себе. Ищи только признаки аномального/рваного движения, резкие смены режима и недостаточность данных.
+Верни только JSON: {"status":"CLEAR|BLOCK","news_check":"NOT_APPLICABLE","volatility":"NORMAL|HIGH|UNKNOWN","reason":"...","blocking_events":[]}
+""".trimIndent()
+
     private val a3Prompt = """
 Ты Агент 3 — скептик-контрразведчик. Найди основания НЕ входить: ложный пробой, дивергенция (только при реальных индикаторах), близкий сильный уровень, затухание импульса, конфликт структуры/триггера, плохое качество данных. Не выдумывай. Недостаток данных для проверки ключевого риска считай риском. Если Агент 2 заблокировал рынок, material_risk=true.
 Верни только JSON: {"material_risk":true,"risk_level":"LOW|MEDIUM|HIGH","risks":["..."],"counter_direction":"UP|DOWN|NONE","conclusion":"..."}
@@ -56,7 +61,7 @@ internal object FourAgentDeepSeekEngine {
             request(apiKey, a1Prompt, "Рынок: $market\nПроведи технический анализ.", headerBase64, chartBase64, 500)
         }
         val a2Future = CompletableFuture.supplyAsync {
-            request(apiKey, if (otcMode) "Ты Агент 2 — фильтр качества OTC-графика. Экономический календарь и новости реального Forex для OTC не применяй и не требуй. Неизвестный ATR не блокирует сам по себе. Ищи только признаки аномального/рваного движения, резкие смены режима и недостаточность данных. Верни JSON: {\\"status\\":\\"CLEAR|BLOCK\\",\\"news_check\\":\\"NOT_APPLICABLE\\",\\"volatility\\":\\"NORMAL|HIGH|UNKNOWN\\",\\"reason\\":\\"...\\",\\"blocking_events\\":[]} " else a2Prompt, "Проверь фильтр рынка: $market", null, null, 260)
+            request(apiKey, if (otcMode) otcA2Prompt else a2Prompt, "Проверь фильтр рынка: $market", null, null, 260)
         }
         val a1 = a1Future.get(24, TimeUnit.SECONDS)
         val a2 = a2Future.get(24, TimeUnit.SECONDS)
