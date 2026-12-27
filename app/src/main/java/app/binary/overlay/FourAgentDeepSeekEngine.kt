@@ -11,7 +11,7 @@ import java.util.concurrent.TimeUnit
 /** Four DeepSeek agents: technical + news in parallel, skeptic, then judge. */
 internal object FourAgentDeepSeekEngine {
     private const val ENDPOINT = "https://api.deepseek.com/chat/completions"
-    private const val MODEL = "deepseek-chat"
+    private const val MODEL = "deepseek-flash"
 
     data class Result(val json: JSONObject, val agent1: JSONObject, val agent2: JSONObject, val agent3: JSONObject)
 
