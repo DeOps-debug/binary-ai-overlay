@@ -2,19 +2,32 @@ package app.binary.overlay
 
 import android.content.Context
 import android.media.Image
+import java.util.ArrayDeque
 import kotlin.math.max
+import kotlin.math.ceil
 
 /**
- * Experimental screen-structure scan. It counts color pixels and groups adjacent
- * red/green columns. Groups are NOT confirmed candles and are never trading signals.
+ * Experimental color-mask component scan.
+ * Components are candle-like candidates only; no OHLC values or trading signal are produced.
  */
 internal object FrameAnalyzer {
     data class Summary(
         val redPercent: Int,
         val greenPercent: Int,
-        val redGroups: Int,
-        val greenGroups: Int,
-        val lastGroup: String
+        val redCandidates: Int,
+        val greenCandidates: Int,
+        val rightmost: String,
+        val wickHint: String
+    )
+
+    private data class Component(
+        val color: Int,
+        val minX: Int,
+        val maxX: Int,
+        val minY: Int,
+        val maxY: Int,
+        val coreTop: Int,
+        val coreBottom: Int
     )
 
     fun summarize(context: Context, image: Image): Summary {
@@ -30,7 +43,7 @@ internal object FrameAnalyzer {
         val topRatio = if (region == "custom") prefs.getFloat("region_top", defaults[2]) else defaults[2]
         val bottomRatio = if (region == "custom") prefs.getFloat("region_bottom", defaults[3]) else defaults[3]
 
-        val plane = image.planes.firstOrNull() ?: return Summary(0, 0, 0, 0, "нет")
+        val plane = image.planes.firstOrNull() ?: return emptySummary()
         val buffer = plane.buffer
         val pixelStride = plane.pixelStride
         val rowStride = plane.rowStride
@@ -38,73 +51,127 @@ internal object FrameAnalyzer {
         val right = (image.width * rightRatio).toInt().coerceIn(left + 1, image.width)
         val top = (image.height * topRatio).toInt().coerceIn(0, image.height - 1)
         val bottom = (image.height * bottomRatio).toInt().coerceIn(top + 1, image.height)
+
         val stepX = max(2, (right - left) / 180)
         val stepY = max(2, (bottom - top) / 120)
-        var red = 0
-        var green = 0
+        val gridW = ceil((right - left).toDouble() / stepX).toInt().coerceAtLeast(1)
+        val gridH = ceil((bottom - top).toDouble() / stepY).toInt().coerceAtLeast(1)
+        val mask = IntArray(gridW * gridH)
+        var redPixels = 0
+        var greenPixels = 0
         var sampled = 0
-        val columns = ArrayList<Int>()
 
-        var x = left
-        while (x < right) {
-            var columnRed = 0
-            var columnGreen = 0
-            var y = top
-            while (y < bottom) {
+        for (gy in 0 until gridH) {
+            val y = top + gy * stepY
+            for (gx in 0 until gridW) {
+                val x = left + gx * stepX
                 val index = y * rowStride + x * pixelStride
-                if (index >= 0 && index + 2 < buffer.limit()) {
-                    val r = buffer.get(index).toInt() and 0xFF
-                    val g = buffer.get(index + 1).toInt() and 0xFF
-                    val b = buffer.get(index + 2).toInt() and 0xFF
-                    val maxChannel = max(r, max(g, b))
-                    val minChannel = minOf(r, g, b)
-                    if (maxChannel - minChannel > 55 && maxChannel > 90) {
-                        if (r > g * 1.25 && r > b * 1.2) {
-                            red++
-                            columnRed++
+                if (index < 0 || index + 2 >= buffer.limit()) continue
+                val r = buffer.get(index).toInt() and 0xFF
+                val g = buffer.get(index + 1).toInt() and 0xFF
+                val b = buffer.get(index + 2).toInt() and 0xFF
+                val hi = max(r, max(g, b))
+                val lo = minOf(r, g, b)
+                if (hi - lo > 55 && hi > 90) {
+                    when {
+                        r > g * 1.25 && r > b * 1.2 -> {
+                            mask[gy * gridW + gx] = 1
+                            redPixels++
                         }
-                        if (g > r * 1.2 && g > b * 1.15) {
-                            green++
-                            columnGreen++
+                        g > r * 1.2 && g > b * 1.15 -> {
+                            mask[gy * gridW + gx] = 2
+                            greenPixels++
                         }
                     }
-                    sampled++
                 }
-                y += stepY
+                sampled++
             }
-            // Ignore isolated color noise; retain columns with repeated color evidence.
-            columns.add(when {
-                columnRed >= 2 && columnRed > columnGreen * 1.3 -> 1
-                columnGreen >= 2 && columnGreen > columnRed * 1.3 -> 2
-                else -> 0
-            })
-            x += stepX
         }
-        if (sampled == 0) return Summary(0, 0, 0, 0, "нет")
+        if (sampled == 0) return emptySummary()
 
-        var redGroups = 0
-        var greenGroups = 0
-        var previous = 0
-        var last = 0
-        for (kind in columns) {
-            if (kind != previous) {
-                if (kind == 1) redGroups++
-                if (kind == 2) greenGroups++
+        val visited = BooleanArray(mask.size)
+        val components = ArrayList<Component>()
+        val queue = ArrayDeque<Int>()
+        for (start in mask.indices) {
+            val color = mask[start]
+            if (color == 0 || visited[start]) continue
+            visited[start] = true
+            queue.add(start)
+            var minX = gridW
+            var maxX = -1
+            var minY = gridH
+            var maxY = -1
+            val rowCounts = IntArray(gridH)
+            var area = 0
+            while (queue.isNotEmpty()) {
+                val p = queue.removeFirst()
+                val px = p % gridW
+                val py = p / gridW
+                minX = minOf(minX, px)
+                maxX = maxOf(maxX, px)
+                minY = minOf(minY, py)
+                maxY = maxOf(maxY, py)
+                rowCounts[py]++
+                area++
+                for (dy in -1..1) for (dx in -1..1) {
+                    if (dx == 0 && dy == 0) continue
+                    val nx = px + dx
+                    val ny = py + dy
+                    if (nx !in 0 until gridW || ny !in 0 until gridH) continue
+                    val ni = ny * gridW + nx
+                    if (!visited[ni] && mask[ni] == color) {
+                        visited[ni] = true
+                        queue.add(ni)
+                    }
+                }
             }
-            if (kind != 0) last = kind
-            previous = kind
+
+            val width = maxX - minX + 1
+            val height = maxY - minY + 1
+            // Exclude broad chart lines, isolated speckles and large filled UI regions.
+            if (width !in 1..16 || height < 3 || area < 3) continue
+            val coreThreshold = max(1, ceil(width * 0.45).toInt())
+            var coreTop = -1
+            var coreBottom = -1
+            for (row in minY..maxY) {
+                if (rowCounts[row] >= coreThreshold) {
+                    if (coreTop < 0) coreTop = row
+                    coreBottom = row
+                }
+            }
+            if (coreTop < 0) continue
+            components.add(Component(color, minX, maxX, minY, maxY, coreTop, coreBottom))
         }
-        val lastLabel = when (last) {
-            1 -> "красная группа справа"
-            2 -> "зелёная группа справа"
-            else -> "нет"
+
+        val red = components.filter { it.color == 1 }
+        val green = components.filter { it.color == 2 }
+        val rightCandidate = components.maxByOrNull { it.maxX }
+        val rightLabel = when (rightCandidate?.color) {
+            1 -> "красная"
+            2 -> "зелёная"
+            else -> "не определена"
+        }
+        val wickLabel = if (rightCandidate == null) {
+            "не обнаружена"
+        } else {
+            val upper = rightCandidate.coreTop - rightCandidate.minY
+            val lower = rightCandidate.maxY - rightCandidate.coreBottom
+            when {
+                upper > 0 && lower > 0 -> "сверху и снизу"
+                upper > 0 -> "сверху"
+                lower > 0 -> "снизу"
+                else -> "не видна"
+            }
         }
         return Summary(
-            red * 100 / sampled,
-            green * 100 / sampled,
-            redGroups,
-            greenGroups,
-            lastLabel
+            redPixels * 100 / sampled,
+            greenPixels * 100 / sampled,
+            red.size,
+            green.size,
+            rightLabel,
+            wickLabel
         )
     }
+
+    private fun emptySummary() = Summary(0, 0, 0, 0, "не определена", "не обнаружена")
 }
