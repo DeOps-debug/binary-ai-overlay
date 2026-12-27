@@ -55,7 +55,11 @@ class MainActivity : Activity() {
                     .putFloat("region_left", values["left"]!! / 100f)
                     .putFloat("region_right", values["right"]!! / 100f)
                     .putFloat("region_top", values["top"]!! / 100f)
-                    .putFloat("region_bottom", values["bottom"]!! / 100f).apply()
+                    .putFloat("region_bottom", values["bottom"]!! / 100f)
+                    .putInt("slider_left", values["left"]!!)
+                    .putInt("slider_right", values["right"]!!)
+                    .putInt("slider_top", values["top"]!!)
+                    .putInt("slider_bottom", values["bottom"]!!).apply()
                 updateRegionLabel()
             }
         })
@@ -102,7 +106,7 @@ class MainActivity : Activity() {
         root.addView(titleView)
         val bar = SeekBar(this).apply {
             this.max = max - min
-            progress = (prefs.getInt("region_$key", default).coerceIn(min, max) - min)
+            progress = (prefs.getInt("slider_$key", default).coerceIn(min, max) - min)
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
                     values[key] = min + progress
@@ -121,7 +125,7 @@ class MainActivity : Activity() {
     private fun loadValues() {
         val defaults = mapOf("left" to 12, "right" to 88, "top" to 20, "bottom" to 82)
         defaults.forEach { (key, value) ->
-            val saved = prefs.getInt("region_$key", value)
+            val saved = prefs.getInt("slider_$key", value)
             values[key] = saved
             bars[key]?.progress = saved - when (key) {
                 "left" -> 0
