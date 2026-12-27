@@ -336,6 +336,12 @@ class CaptureService : Service() {
                 }
                 val confidence=result.optInt("confidence",0).coerceIn(0,100)
                 val setup=result.optString("setup","Сетап не описан")
+                val fundamental=result.optString("fundamental","Недостаточно данных")
+                val marketPhase=result.optString("market_phase","Недостаточно данных")
+                val trendMomentum=result.optString("trend_momentum","Недостаточно данных")
+                val structureLevels=result.optString("structure_levels","Недостаточно данных")
+                val candleAction=result.optString("candle_price_action","Недостаточно данных")
+                val ruleFromKnowledge=result.optString("rule_from_knowledge","База знаний не подключена")
                 val entry=result.optString("entry_zone","не определена")
                 val expiry=result.optString("expiry","не определено")
                 val pairSeen=result.optString("pair_seen","UNKNOWN").trim().uppercase()
@@ -366,8 +372,7 @@ class CaptureService : Service() {
                 )
                 val blocked=pairMismatch || timeframeMismatch || !qualityGate.allowed
                 val action=if(blocked || requestedAction=="WAIT") "WAIT" else requestedAction
-                val calibratedMovement=if(action=="BUY" || action=="SELL") OnlineOutcomeLearner.calibratedMovementPercent(this,action,confidence,local) else null
-                val calibrationText=if(calibratedMovement!=null) "ОЦЕНКА ДВИЖЕНИЯ ПО АВТООБУЧЕНИЮ: $calibratedMovement% (по ${OnlineOutcomeLearner.status(this)})" else OnlineOutcomeLearner.status(this)
+                val calibrationText="Экспериментальная статистика: ${OnlineOutcomeLearner.status(this)}"
                 if(action=="BUY" || action=="SELL") OnlineOutcomeLearner.arm(this,action,confidence,local,timeframe,expiry,candleData)
                 if(detectedPair!=null && pairAuto) prefs.edit().putString("selected_pair",detectedPair).apply()
                 getSharedPreferences("binary_overlay",MODE_PRIVATE).edit().putString("last_signal_direction",action).putLong("last_signal_at",System.currentTimeMillis()).apply()
@@ -401,7 +406,7 @@ class CaptureService : Service() {
                 }.orEmpty().ifBlank { "Другие сценарии не подтверждены" }
                 val nextScanNote = if(autoSearchEnabled && (action=="WAIT" || confidence<70 || quality=="POOR"))
                     "\nАВТОПОИСК ПРОДОЛЖАЕТСЯ • следующая проверка через 4 секунды" else ""
-                publishStatus("$label • $pairSeen • $tfSeen\nУВЕРЕННОСТЬ МОДЕЛИ: $confidence% (не статистическая вероятность)\n$calibrationText\nВход: $entry • Экспирация: $expiry\n$setup\nСЦЕНАРИИ (до 3):\n$candidateText\n$blockReason\nПричины: $reasons\nОтмена: $invalid\nКачество данных: $quality$nextScanNote")
+                publishStatus("$label • $pairSeen • $tfSeen\nФУНДАМЕНТ / ФОН: $fundamental • $marketPhase\nТЕХНИКА: $trendMomentum\nГЕОМЕТРИЯ И СВЕЧИ: $structureLevels • $candleAction\nПРАВИЛО ИЗ БАЗЫ: $ruleFromKnowledge\nУВЕРЕННОСТЬ МОДЕЛИ: $confidence% (не статистическая вероятность)\n$calibrationText\nТриггер: $trigger • Вход: $entry • Экспирация: $expiry\n$setup\nСЦЕНАРИИ (до 3):\n$candidateText\n$blockReason\nПричины: $reasons\nОтмена: $invalid\nКачество данных: $quality$nextScanNote")
                 if(autoSearchEnabled && (action=="WAIT" || confidence<70 || quality=="POOR")) {
                     scheduleNextAutoScan()
                 } else if(autoSearchEnabled && (action=="BUY" || action=="SELL")) {
