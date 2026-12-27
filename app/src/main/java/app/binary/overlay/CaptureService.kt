@@ -157,7 +157,9 @@ class CaptureService : Service() {
                         latestScreenText=recognizeScreenText(image)
                         extractCurrencyPair(latestScreenText)?.let { latestDetectedPair=it }
                     }
-                    val pair=latestDetectedPair ?:getSharedPreferences("binary_overlay",MODE_PRIVATE).getString("selected_pair","EUR/USD")
+                    val prefs=getSharedPreferences("binary_overlay",MODE_PRIVATE)
+                    val manuallySelected=prefs.getBoolean("pair_selection_manual",false)
+                    val pair=if(manuallySelected) prefs.getString("selected_pair","EUR/USD") else (latestDetectedPair ?: prefs.getString("selected_pair","EUR/USD"))
                     val tf=getSharedPreferences("binary_overlay",MODE_PRIVATE).getString("selected_timeframe","1m")
                     publishStatus("График готов • $pair • $tf • обнаружено свечей: ${summary.candles} • автопоиск активен$learningNotice")
                     if(frameCount==1L && autoSearchEnabled) runForecast()
@@ -290,8 +292,10 @@ class CaptureService : Service() {
         if(image.isNullOrBlank() || full.isNullOrBlank()){forecastInProgress.set(false); scheduleNextAutoScan(); publishStatus("Пока нет снимка графика. Подожди несколько секунд после запуска захвата.");return}
         val prefs=getSharedPreferences("binary_overlay",MODE_PRIVATE)
         val selectedPair=prefs.getString("selected_pair","EUR/USD")?:"EUR/USD"
+        val manuallySelected=prefs.getBoolean("pair_selection_manual",false)
         val ocrPair=latestDetectedPair
-        val pair=ocrPair ?: selectedPair
+        // A user-selected pair is authoritative; OCR must never overwrite it.
+        val pair=if(manuallySelected) selectedPair else (ocrPair ?: selectedPair)
         val timeframe=prefs.getString("selected_timeframe","1m")?:"1m"
         val candleData=latestCandleData
         val local=SetupScanner.scan(this,candleData)
@@ -340,7 +344,7 @@ class CaptureService : Service() {
                 val calibratedMovement=if(action=="BUY" || action=="SELL") OnlineOutcomeLearner.calibratedMovementPercent(this,action,confidence,local) else null
                 val calibrationText=if(calibratedMovement!=null) "ОЦЕНКА ДВИЖЕНИЯ ПО АВТООБУЧЕНИЮ: $calibratedMovement% (по ${OnlineOutcomeLearner.status(this)})" else OnlineOutcomeLearner.status(this)
                 if(action=="BUY" || action=="SELL") OnlineOutcomeLearner.arm(this,action,confidence,local,timeframe,expiry,candleData)
-                if(detectedPair!=null) getSharedPreferences("binary_overlay",MODE_PRIVATE).edit().putString("selected_pair",detectedPair).apply()
+                if(detectedPair!=null && !prefs.getBoolean("pair_selection_manual",false)) prefs.edit().putString("selected_pair",detectedPair).apply()
                 getSharedPreferences("binary_overlay",MODE_PRIVATE).edit().putString("last_signal_direction",action).putLong("last_signal_at",System.currentTimeMillis()).apply()
                 val label=when(action){"BUY"->"ПОКУПКА / ВВЕРХ";"SELL"->"ПРОДАЖА / ВНИЗ";else->"НЕТ СДЕЛКИ"}
                 val warnings=buildList {
