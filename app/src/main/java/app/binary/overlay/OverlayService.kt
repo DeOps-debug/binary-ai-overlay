@@ -26,6 +26,7 @@ class OverlayService : Service() {
     private var panel: View? = null
     private lateinit var params: WindowManager.LayoutParams
     private var statusView: TextView? = null
+    private var signalView: TextView? = null
     private var pairView: TextView? = null
     private var pairIndex = 0
     private var frameIndex = 3
@@ -34,7 +35,21 @@ class OverlayService : Service() {
     private val statusReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (intent?.action != CaptureService.ACTION_CAPTURE_STATUS) return
-            statusView?.text = intent.getStringExtra(CaptureService.EXTRA_STATUS) ?: return
+            val message = intent.getStringExtra(CaptureService.EXTRA_STATUS) ?: return
+            val firstLine = message.substringBefore("\\n")
+            if (firstLine.contains("ВВЕРХ") || firstLine.contains("ВНИЗ") || firstLine.contains("НЕТ СДЕЛКИ")) {
+                signalView?.text = firstLine
+                signalView?.setTextColor(when {
+                    firstLine.contains("ВВЕРХ") -> 0xFF55E6A5.toInt()
+                    firstLine.contains("ВНИЗ") -> 0xFFFF7777.toInt()
+                    else -> 0xFFFFD166.toInt()
+                })
+                statusView?.text = message.substringAfter("\\n", "")
+            } else {
+                signalView?.text = "АНАЛИЗ: ОЖИДАНИЕ"
+                signalView?.setTextColor(0xFFFFFFFF.toInt())
+                statusView?.text = message
+            }
         }
     }
 
@@ -86,9 +101,18 @@ class OverlayService : Service() {
                 }
             }
         })
+        signalView = TextView(this).apply {
+            text = "НЕТ СИГНАЛА"
+            textSize = 23f
+            setTypeface(null, android.graphics.Typeface.BOLD)
+            setTextColor(0xFFFFD166.toInt())
+            setPadding(0,12,0,8)
+        }
+        root.addView(signalView)
         statusView = TextView(this).apply {
             text = "Ожидание графика. Выбери пару и таймфрейм."
-            textSize = 12f
+            textSize = 13f
+            maxLines = 10
             setTextColor(0xFFFFFFFF.toInt())
             setPadding(0,8,0,8)
         }
@@ -100,7 +124,7 @@ class OverlayService : Service() {
             setOnClickListener { stopSelf() }
         })
         params = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
+            (resources.displayMetrics.density * 300).toInt(), WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
@@ -139,7 +163,7 @@ class OverlayService : Service() {
 
     override fun onDestroy() {
         if (registered) { unregisterReceiver(statusReceiver); registered=false }
-        panel?.let { wm.removeView(it) }; panel=null; statusView=null
+        panel?.let { wm.removeView(it) }; panel=null; statusView=null; signalView=null
         super.onDestroy()
     }
     override fun onBind(intent: Intent?): IBinder? = null
