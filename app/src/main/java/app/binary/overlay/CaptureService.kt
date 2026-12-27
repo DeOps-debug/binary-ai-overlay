@@ -251,19 +251,19 @@ class CaptureService : Service() {
             }
         }
         var bitmap=Bitmap.createBitmap(pixels,width,height,Bitmap.Config.ARGB_8888)
-        val maxSide=1400
+        val maxSide=1100
         if(max(bitmap.width,bitmap.height)>maxSide){
             val scale=maxSide.toFloat()/max(bitmap.width,bitmap.height)
             val scaled=Bitmap.createScaledBitmap(bitmap,(bitmap.width*scale).toInt().coerceAtLeast(1),(bitmap.height*scale).toInt().coerceAtLeast(1),true)
             bitmap.recycle();bitmap=scaled
         }
         val output=ByteArrayOutputStream()
-        bitmap.compress(Bitmap.CompressFormat.JPEG,88,output)
+        bitmap.compress(Bitmap.CompressFormat.JPEG,78,output)
         bitmap.recycle()
         return Base64.encodeToString(output.toByteArray(),Base64.NO_WRAP)
     }
 
-    private fun scheduleNextAutoScan(){ if(autoSearchEnabled) autoHandler.postDelayed(autoRunnable,6000L) }
+    private fun scheduleNextAutoScan(){ if(autoSearchEnabled) autoHandler.postDelayed(autoRunnable,4000L) }
 
     private fun runForecast(force:Boolean=false){
         if(!forecastInProgress.compareAndSet(false,true)){ publishStatus("Анализ уже выполняется…"); return }
@@ -285,7 +285,7 @@ class CaptureService : Service() {
             // Раньше слабый локальный score полностью блокировал DeepSeek и скрывал
             // визуально заметные сетапы, которые локальный алгоритм не распознаёт.
             if(fingerprint==lastAutoFingerprint) {
-                publishStatus("АВТОПОИСК • кадр не изменился, повторный запрос пропущен\n"+local.summary+"\nСледующая проверка через 6 секунд")
+                publishStatus("АВТОПОИСК • кадр не изменился, повторный запрос пропущен\n"+local.summary+"\nСледующая проверка через 4 секунды")
                 forecastInProgress.set(false); scheduleNextAutoScan(); return
             }
             lastAutoFingerprint=fingerprint
@@ -351,7 +351,7 @@ class CaptureService : Service() {
                     }
                 }.orEmpty().ifBlank { "Другие сценарии не подтверждены" }
                 val nextScanNote = if(autoSearchEnabled && (action=="WAIT" || confidence<70 || quality=="POOR"))
-                    "\nАВТОПОИСК ПРОДОЛЖАЕТСЯ • следующая проверка через 6 секунд" else ""
+                    "\nАВТОПОИСК ПРОДОЛЖАЕТСЯ • следующая проверка через 4 секунды" else ""
                 publishStatus("$label • $pairSeen • $tfSeen\nУВЕРЕННОСТЬ МОДЕЛИ: $confidence% (не статистическая вероятность)\n$calibrationText\nВход: $entry • Экспирация: $expiry\n$setup\nСЦЕНАРИИ (до 3):\n$candidateText\n$blockReason\nПричины: $reasons\nОтмена: $invalid\nКачество данных: $quality$nextScanNote")
                 if(autoSearchEnabled && (action=="WAIT" || confidence<70 || quality=="POOR")) {
                     scheduleNextAutoScan()
