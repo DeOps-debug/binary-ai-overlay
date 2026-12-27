@@ -124,7 +124,7 @@ class CaptureService : Service() {
                     latestCandleData=summary.candleData
                     latestImageBase64=makeChartImage(image)
                     latestFullScreenBase64=makeFullScreenImage(image)
-                    if(frameCount==1L || frameCount%120L==0L) {
+                    if(frameCount==1L || frameCount%60L==0L) {
                         latestScreenText=recognizeScreenText(image)
                         latestDetectedPair=extractCurrencyPair(latestScreenText)
                     }
@@ -266,19 +266,19 @@ class CaptureService : Service() {
         val timeframe=prefs.getString("selected_timeframe","1m")?:"1m"
         val candleData=latestCandleData
         val local=SetupScanner.scan(this,candleData)
-        val fingerprint="$pair|$timeframe|\${image.hashCode()}|\${local.score}|\${local.patterns.joinToString(",")}"
+        val fingerprint="$pair|$timeframe|${image.hashCode()}|${local.score}|${local.patterns.joinToString(",")}"
         if(autoSearchEnabled && !force) {
             if(!local.candidate) {
-                publishStatus("УМНЫЙ ПОИСК • DeepSeek не вызываем\\n"+local.summary+"\\nСледующая локальная проверка через 3 секунды")
+                publishStatus("УМНЫЙ ПОИСК • DeepSeek не вызываем\n"+local.summary+"\nСледующая локальная проверка через 3 секунды")
                 forecastInProgress.set(false); scheduleNextAutoScan(); return
             }
             if(fingerprint==lastAutoFingerprint) {
-                publishStatus("УМНЫЙ ПОИСК • изображение и сетап не изменились\\nПовторный платный запрос пропущен\\n"+local.summary)
+                publishStatus("УМНЫЙ ПОИСК • изображение и сетап не изменились\nПовторный платный запрос пропущен\n"+local.summary)
                 forecastInProgress.set(false); scheduleNextAutoScan(); return
             }
             lastAutoFingerprint=fingerprint
         }
-        val enrichedCandleData=candleData+"\\n"+local.summary+"\\nЛокальные фигуры: "+local.patterns.joinToString()
+        val enrichedCandleData=candleData+"\n"+local.summary+"\nЛокальные фигуры: "+local.patterns.joinToString()
         getSharedPreferences("binary_overlay",MODE_PRIVATE).edit()
             .putString("last_setup_patterns",local.patterns.joinToString("|").ifBlank { "Без названия" })
             .putString("last_local_analysis",local.summary).apply()
@@ -318,7 +318,7 @@ class CaptureService : Service() {
                     if(quality=="POOR") add("НИЗКОЕ КАЧЕСТВО ГРАФИКА — оценка может быть ненадёжной")
                     else if(quality=="LIMITED") add("ОГРАНИЧЕННОЕ КАЧЕСТВО ДАННЫХ")
                     if(confidence<65) add("НИЗКАЯ УВЕРЕННОСТЬ МОДЕЛИ — оцени риск самостоятельно")
-                }.joinToString("\\n")
+                }.joinToString("\n")
                 val blockReason=warnings
                 val reasons=result.optJSONArray("reasons")?.let{arr->(0 until arr.length()).joinToString("; "){arr.optString(it)}}?:""
                 val invalid=result.optJSONArray("invalidations")?.let{arr->(0 until arr.length()).joinToString("; "){arr.optString(it)}}?:""
