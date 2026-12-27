@@ -374,17 +374,21 @@ class CaptureService : Service() {
                 val tfSeen=result.optString("timeframe_seen",timeframe)
                 val quality=result.optString("data_quality","LIMITED").uppercase()
                 val newsStatus=result.optString("news_status","UNKNOWN").uppercase()
-                val agent2Status=result.optString("agent2_status","BLOCK").uppercase()
-                val agent3Risk=result.optBoolean("agent3_material_risk",true)
+                val agent2Status=result.optString("agent2_status","CLEAR").uppercase()
+                val agent3Risk=result.optBoolean("agent3_material_risk",false)
                 val agentsLog=result.optString("agents_log","Лог агентов отсутствует")
                 val confirmedBlocks=result.optJSONArray("confirmed_blocks")?.let { arr ->
                     (0 until arr.length()).map { arr.optString(it).trim() }.filter { it.isNotBlank() }.toSet()
                 } ?: emptySet()
                 val trigger=result.optString("trigger","").trim()
                 val detectedPair=Regex("[A-Z]{3}/[A-Z]{3}").find(pairSeen.uppercase())?.value
-                val pairUnknown=detectedPair==null
+                val requestedPair=pair.uppercase().substringBefore(" OTC").trim()
                 val normalizedOcrPair=ocrPair?.uppercase()?.substringBefore(" OTC")
-                val pairMismatch=pairUnknown || (normalizedOcrPair!=null && detectedPair!=normalizedOcrPair)
+                // Trust the locally selected pair; an AI UNKNOWN response is not a reason
+                // to suppress every signal. Block only a concrete pair contradiction.
+                val pairMismatch=!requestedPair.matches(Regex("[A-Z]{3}/[A-Z]{3}")) ||
+                    (detectedPair!=null && detectedPair!=requestedPair) ||
+                    (normalizedOcrPair!=null && normalizedOcrPair!=requestedPair)
                 val normalizedTf=tfSeen.lowercase().replace(" ","")
                 val knownFrames=listOf("5s","15s","30s","1m","5m","15m","30m","1h","4h")
                 val timeframeMismatch=knownFrames.contains(normalizedTf) && normalizedTf!=timeframe.lowercase()
@@ -408,12 +412,12 @@ class CaptureService : Service() {
                 getSharedPreferences("binary_overlay",MODE_PRIVATE).edit().putString("last_signal_direction",action).putLong("last_signal_at",System.currentTimeMillis()).apply()
                 val label=when(action){"BUY"->"ПОКУПКА / ВВЕРХ";"SELL"->"ПРОДАЖА / ВНИЗ";else->"НЕТ СДЕЛКИ"}
                 val warnings=buildList {
-                    if(pairUnknown) add("НЕ УДАЛОСЬ НАДЁЖНО ПРОЧИТАТЬ ВАЛЮТНУЮ ПАРУ — сигнал заблокирован") else if(pairMismatch) add("ВНИМАНИЕ: на экране другая пара ($detectedPair)")
+                    if(pairMismatch) add("ПАРА НЕ СОВПАЛА: выбрана $requestedPair, на экране/в ответе ${detectedPair ?: normalizedOcrPair}")
                     if(timeframeMismatch) add("ВНИМАНИЕ: на экране другой таймфрейм ($tfSeen)")
-                    if(agent2Status!="CLEAR" || newsStatus=="BLOCKED") add("АГЕНТ 2: новостной/волатильностный фильтр заблокировал вход")
+                    if(agent2Status=="BLOCK" || newsStatus=="BLOCKED") add("ОБНАРУЖЕН ЯВНЫЙ БЛОКИРУЮЩИЙ ФАКТОР")
                     if(agent3Risk) add("АГЕНТ 3: скептик обнаружил существенный риск")
                     if(newsStatus!="CLEAR" && agent2Status=="CLEAR") add("НОВОСТНОЙ КАЛЕНДАРЬ НЕ ПОДТВЕРЖДЁН")
-                    if(confirmedBlocks.size<2) add("МЕНЬШЕ ДВУХ НЕЗАВИСИМЫХ БЛОКОВ ПОДТВЕРЖДЕНИЯ")
+                    if(confirmedBlocks.isEmpty()) add("Нет подтверждённого технического основания")
                     if(trigger.isBlank() || trigger.equals("нет",true)) add("НЕТ ЧЁТКОГО ТРИГГЕРА ВХОДА")
                     if(quality=="POOR") add("НИЗКОЕ КАЧЕСТВО ГРАФИКА — оценка может быть ненадёжной")
                     else if(quality=="LIMITED") add("ОГРАНИЧЕННОЕ КАЧЕСТВО ДАННЫХ")
