@@ -284,7 +284,7 @@ class CaptureService : Service() {
         return Base64.encodeToString(output.toByteArray(),Base64.NO_WRAP)
     }
 
-    private fun scheduleNextAutoScan(){ if(autoSearchEnabled) autoHandler.postDelayed(autoRunnable,4000L) }
+    private fun scheduleNextAutoScan(){ if(autoSearchEnabled) autoHandler.postDelayed(autoRunnable,6000L) }
 
     private fun runForecast(force:Boolean=false){
         if(!forecastInProgress.compareAndSet(false,true)){ publishStatus("Анализ уже выполняется…"); return }
@@ -379,9 +379,10 @@ class CaptureService : Service() {
                 if(autoSearchEnabled && (action=="WAIT" || confidence<70 || quality=="POOR")) {
                     scheduleNextAutoScan()
                 } else if(autoSearchEnabled && (action=="BUY" || action=="SELL")) {
-                    autoSearchEnabled=false
-                    autoHandler.removeCallbacks(autoRunnable)
-                    publishStatus("$label • ТОЧКА ВХОДА НАЙДЕНА • автопоиск остановлен\n$pairSeen • $tfSeen\nУВЕРЕННОСТЬ МОДЕЛИ: $confidence%\n$calibrationText\n$entry • $expiry\n$setup\nСЦЕНАРИИ (до 3):\n$candidateText\n$blockReason")
+                    // Keep scanning after a candidate: one signal must not end the search
+                    // for other independent setups on later candles.
+                    publishStatus("$label • КАНДИДАТ НАЙДЕН • поиск продолжается\\n$pairSeen • $tfSeen\\nУВЕРЕННОСТЬ МОДЕЛИ: $confidence%\\n$calibrationText\\n$entry • $expiry\\n$setup\\nСЦЕНАРИИ (до 3):\\n$candidateText\\n$blockReason\\nСледующая проверка через 6 секунд")
+                    scheduleNextAutoScan()
                 }
             }catch(e:Exception){
                 lastAutoFingerprint=null
