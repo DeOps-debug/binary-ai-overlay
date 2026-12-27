@@ -11,8 +11,8 @@ android {
         applicationId 'app.binary.overlay'
         minSdk 26
         targetSdk 35
-        versionCode 3
-        versionName '0.2.0-beta'
+        versionCode 50000
+        versionName '5.0.0-dev'
     }
 
     signingConfigs {
@@ -39,6 +39,7 @@ android {
 }
 
 dependencies {
+    testImplementation 'junit:junit:4.13.2'
     implementation 'com.google.mlkit:text-recognition:16.0.1'
     implementation 'com.google.android.gms:play-services-tasks:18.2.0'
 }
