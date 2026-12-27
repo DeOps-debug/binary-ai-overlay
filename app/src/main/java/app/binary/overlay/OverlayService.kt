@@ -1,5 +1,6 @@
 package app.binary.overlay
 
+import android.app.AlertDialog
 import android.app.Service
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -30,6 +31,8 @@ class OverlayService : Service() {
     private var pairView: TextView? = null
     private var pairIndex = 0
     private var frameIndex = 3
+    private var pairButton: Button? = null
+    private var frameButton: Button? = null
     private var registered = false
 
     private val statusReceiver = object : BroadcastReceiver() {
@@ -87,21 +90,31 @@ class OverlayService : Service() {
         }
         root.addView(pairView)
         val selectors = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        selectors.addView(Button(this).apply {
-            text = "Пара"
-            setOnClickListener { pairIndex=(pairIndex+1)%PAIRS.size; saveSelection(); updatePairLabel() }
-        }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        selectors.addView(Button(this).apply {
-            text = "ТФ"
-            setOnClickListener { frameIndex=(frameIndex+1)%FRAMES.size; saveSelection(); updatePairLabel() }
-        }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        pairButton = Button(this).apply {
+            text = "ПАРА: ${PAIRS[pairIndex]}"
+            setOnClickListener {
+                showSelectionDialog("Выбери валютную пару", PAIRS, pairIndex) { selected ->
+                    pairIndex=selected; saveSelection(); updatePairLabel()
+                }
+            }
+        }
+        selectors.addView(pairButton, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        frameButton = Button(this).apply {
+            text = "ТФ: ${FRAMES[frameIndex]}"
+            setOnClickListener {
+                showSelectionDialog("Выбери таймфрейм", FRAMES, frameIndex) { selected ->
+                    frameIndex=selected; saveSelection(); updatePairLabel()
+                }
+            }
+        }
+        selectors.addView(frameButton, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         root.addView(selectors)
         root.addView(Button(this).apply {
             text = "АВТОПОИСК ТОЧКИ ВХОДА"
             setOnClickListener {
                 val key = SecureKeyStore.read(this@OverlayService)
                 if (key.isNullOrBlank()) statusView?.text = "Сначала добавь DeepSeek API-ключ в настройках приложения"
-                else { statusView?.text = "Автопоиск включён • повторный анализ каждые 20 секунд"; sendBroadcast(Intent(CaptureService.ACTION_AUTO_START).setPackage(packageName)) }
+                else { statusView?.text = "Умный автопоиск • локальная проверка каждые 3 секунды; DeepSeek только при кандидате"; sendBroadcast(Intent(CaptureService.ACTION_AUTO_START).setPackage(packageName)) }
             }
         })
         root.addView(Button(this).apply {
@@ -137,6 +150,28 @@ class OverlayService : Service() {
         }
         root.addView(statusView)
         root.addView(TextView(this).apply {
+            text = "ОБУЧЕНИЕ: после окончания экспирации отметь результат последнего сигнала"
+            textSize = 11f; setTextColor(0xFFB8C7D9.toInt()); setPadding(0,6,0,2)
+        })
+        val feedbackRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        feedbackRow.addView(Button(this).apply {
+            text = "✓ УСПЕХ"
+            setOnClickListener {
+                val pattern = getSharedPreferences("binary_overlay", MODE_PRIVATE).getString("last_setup_patterns", "Без названия") ?: "Без названия"
+                PatternLearning.record(this@OverlayService, pattern, true)
+                statusView?.text = "Результат записан для обучения: "+pattern+"\\n"+PatternLearning.stats(this@OverlayService, pattern)
+            }
+        }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        feedbackRow.addView(Button(this).apply {
+            text = "✕ ОШИБКА"
+            setOnClickListener {
+                val pattern = getSharedPreferences("binary_overlay", MODE_PRIVATE).getString("last_setup_patterns", "Без названия") ?: "Без названия"
+                PatternLearning.record(this@OverlayService, pattern, false)
+                statusView?.text = "Результат записан для обучения: "+pattern+"\\n"+PatternLearning.stats(this@OverlayService, pattern)
+            }
+        }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        root.addView(feedbackRow)
+        root.addView(TextView(this).apply {
             text = "× Закрыть"
             textSize = 12f
             setTextColor(0xFFFFB4AB.toInt())
@@ -160,6 +195,19 @@ class OverlayService : Service() {
 
     private fun updatePairLabel() {
         pairView?.text = "АКТИВ: ${PAIRS[pairIndex]}   •   ТФ: ${FRAMES[frameIndex]}"
+        pairButton?.text = "ПАРА: ${PAIRS[pairIndex]}"
+        frameButton?.text = "ТФ: ${FRAMES[frameIndex]}"
+    }
+
+    private fun showSelectionDialog(title: String, items: List<String>, selected: Int, onSelected: (Int) -> Unit) {
+        AlertDialog.Builder(this)
+            .setTitle(title)
+            .setSingleChoiceItems(items.toTypedArray(), selected) { dialog, which ->
+                onSelected(which)
+                dialog.dismiss()
+            }
+            .setNegativeButton("Отмена", null)
+            .show()
     }
 
     private fun saveSelection() {
