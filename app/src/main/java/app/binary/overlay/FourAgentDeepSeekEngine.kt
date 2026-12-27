@@ -67,27 +67,22 @@ internal object FourAgentDeepSeekEngine {
         val agent2Blocked = a2.optString("status", "BLOCK") != "CLEAR"
         val skepticRisk = a3.optBoolean("material_risk", true)
         val signal = out.optString("signal", "SKIP").uppercase()
-        val directionMatches = (signal == "UP" && a1.optString("direction") == "UP") ||
-            (signal == "DOWN" && a1.optString("direction") == "DOWN")
-        val qualityGood = a1.optString("data_quality") == "GOOD"
-        val pairKnown = pair.matches(Regex("[A-Z]{3}/[A-Z]{3}"))
-        val trigger = out.optString("trigger")
-        val mustSkip = agent2Blocked || skepticRisk || !directionMatches || !qualityGood ||
-            !pairKnown || trigger.isBlank() || trigger.equals("нет", true)
-        if (mustSkip) {
-            val why = when {
-                agent2Blocked -> "Агент 2: новостной/волатильностный фильтр заблокировал рынок"
-                skepticRisk -> "Агент 3: найден существенный риск"
-                !qualityGood -> "Агент 1: качество данных не GOOD"
-                !pairKnown -> "Валютная пара не подтверждена"
-                trigger.isBlank() || trigger.equals("нет", true) -> "Нет конкретного условия входа"
-                else -> "Агенты не подтвердили единое направление"
-            }
+        val blockReason = FourAgentVerdictPolicy.blockReason(
+            agent2Status = a2.optString("status", "BLOCK").uppercase(),
+            skepticRisk = skepticRisk,
+            judgeSignal = signal,
+            technicalDirection = a1.optString("direction", "NONE").uppercase(),
+            dataQuality = a1.optString("data_quality", "POOR").uppercase(),
+            pair = pair,
+            trigger = out.optString("trigger", "")
+        )
+        if (blockReason != null) {
             out.put("signal", "SKIP").put("action", "WAIT")
                 .put("entry_point", "Нет входа").put("entry_zone", "Нет входа")
-                .put("reason", why).put("news_status", if (agent2Blocked) "BLOCKED" else "UNKNOWN")
+                .put("reason", blockReason)
+                .put("news_status", if (a2.optString("status", "BLOCK") != "CLEAR") "BLOCKED" else "UNKNOWN")
             val reasons = out.optJSONArray("reasons") ?: JSONArray()
-            reasons.put(why)
+            reasons.put(blockReason)
             out.put("reasons", reasons)
         }
         val a1Log = "А1: " + a1.optString("direction", "NONE") + " — " + a1.optString("trend", "нет вывода")
