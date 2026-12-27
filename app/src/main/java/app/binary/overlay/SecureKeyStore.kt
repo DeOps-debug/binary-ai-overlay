@@ -11,7 +11,7 @@ import javax.crypto.spec.GCMParameterSpec
 
 internal object SecureKeyStore {
     private const val STORE = "AndroidKeyStore"
-    private const val ALIAS = "binary_overlay_deepseek_key"
+    private const val ALIAS = "binary_overlay_openrouter_key"
     private const val PREFS = "binary_secure"
     private const val CIPHER = "AES/GCM/NoPadding"
 
@@ -22,7 +22,7 @@ internal object SecureKeyStore {
         val encrypted = cipher.doFinal(value.trim().toByteArray(Charsets.UTF_8))
         val packed = Base64.encodeToString(cipher.iv, Base64.NO_WRAP) + ":" +
             Base64.encodeToString(encrypted, Base64.NO_WRAP)
-        context.getSharedPreferences(PREFS, 0).edit().putString("deepseek_key", packed).apply()
+        context.getSharedPreferences(PREFS, 0).edit().putString("openrouter_key", packed).apply()
     }
 
     fun read(context: android.content.Context): String? {
