@@ -3,8 +3,6 @@ package app.binary.overlay
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.Instant
-import java.util.concurrent.CompletableFuture
-import java.util.concurrent.TimeUnit
 
 /** Four remote OpenRouter agents share one evolving analysis context. */
 internal object FourAgentOpenRouterEngine {
@@ -52,14 +50,14 @@ SKIP при явном BLOCK от Агента 2, HIGH material_risk от Аге
             .put("news_events", JSONArray(newsEvents))
             .put("volatility_atr_percent", volatilityAtrPercent ?: JSONObject.NULL)
             .put("max_volatility_atr_percent", 0.8)
-        val a1Future = CompletableFuture.supplyAsync {
-            request(apiKey, model, a1Prompt, "Рынок: $market\nПроведи технический анализ.", headerBase64, chartBase64, 500)
-        }
-        val a2Future = CompletableFuture.supplyAsync {
-            request(apiKey, model, a2Prompt, "Независимо найди графические фигуры и точки входа: $market", headerBase64, chartBase64, 520)
-        }
-        val a1 = a1Future.get(24, TimeUnit.SECONDS)
-        val a2 = a2Future.get(24, TimeUnit.SECONDS)
+        // Sequential hand-off: every later agent receives the earlier agents'
+        // reports, so this is a shared discussion rather than four isolated calls.
+        val a1 = request(apiKey, model, a1Prompt, "Рынок: $market\nПроведи первичный технический анализ.", headerBase64, chartBase64, 500)
+        val a2 = request(
+            apiKey, model, a2Prompt,
+            "Рынок: $market\nПервичный отчёт Агента 1: ${a1}\nТеперь независимо проверь график, подтверди или опровергни его выводы и найди фигуры.",
+            headerBase64, chartBase64, 520
+        )
         val stage3 = JSONObject().put("market", market).put("agent1", a1).put("agent2", a2)
         val a3 = request(apiKey, model, a3Prompt, stage3.toString(), headerBase64, chartBase64, 420)
         val stage4 = JSONObject().put("market", market).put("agent1", a1).put("agent2", a2).put("agent3", a3)
