@@ -158,7 +158,7 @@ class CaptureService : Service() {
                     if(frameCount==1L || frameCount%20L==0L) {
                         val recognizedText = recognizeScreenText(image)
                         if (recognizedText.isNotBlank()) latestScreenText = recognizedText
-                        PairCatalog.recognize(recognizedText)?.let { latestDetectedPair = it }
+                        latestDetectedPair = PairCatalog.recognize(recognizedText)
                     }
                     val prefs=getSharedPreferences("binary_overlay",MODE_PRIVATE)
                     val pairAuto=prefs.getBoolean("pair_auto_detect",true)
