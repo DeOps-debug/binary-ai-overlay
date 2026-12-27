@@ -19,6 +19,7 @@ import android.os.HandlerThread
 import android.os.IBinder
 import android.util.DisplayMetrics
 import android.view.WindowManager
+import java.util.ArrayDeque
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -45,6 +46,7 @@ class CaptureService : Service() {
     private var previousComponents: Int? = null
     private var previousRedCandidates: Int? = null
     private var previousGreenCandidates: Int? = null
+    private val recentEdgeColors = ArrayDeque<String>()
 
     private val projectionCallback = object : MediaProjection.Callback() {
         override fun onStop() {
@@ -132,7 +134,15 @@ class CaptureService : Service() {
                     previousComponents = visual.componentCount
                     previousRedCandidates = visual.redCandidates
                     previousGreenCandidates = visual.greenCandidates
-                    publishStatus("Кадр $frameCount • цвет R/G: ${visual.redPercent}%/${visual.greenPercent}% • кандидаты R/G: ${visual.redCandidates}/${visual.greenCandidates} • объектов: ${visual.componentCount} • крайний: ${visual.rightmost} ${visual.rightmostSize} • тело: ${visual.rightmostBody} • тени В/Н: ${visual.rightmostWicks} • заполнение: ${visual.rightmostFill} • форма: ${visual.rightmostQuality} (эвристика) • ${temporal} • тени: ${visual.wickHint} • выборка: ${visual.sampledPixels} • эксперимент, не сигнал")
+                    val edgeCode = when (visual.rightmost) {
+                        "красная" -> "К"
+                        "зелёная" -> "З"
+                        else -> "?"
+                    }
+                    recentEdgeColors.addLast(edgeCode)
+                    while (recentEdgeColors.size > 6) recentEdgeColors.removeFirst()
+                    val edgeSequence = recentEdgeColors.joinToString("→")
+                    publishStatus("Кадр $frameCount • цвет R/G: ${visual.redPercent}%/${visual.greenPercent}% • кандидаты R/G: ${visual.redCandidates}/${visual.greenCandidates} • объектов: ${visual.componentCount} • крайний: ${visual.rightmost} ${visual.rightmostSize} • тело: ${visual.rightmostBody} • тени В/Н: ${visual.rightmostWicks} • заполнение: ${visual.rightmostFill} • форма: ${visual.rightmostQuality} (эвристика) • последовательность крайних цветов: ${edgeSequence} • ${temporal} • тени: ${visual.wickHint} • выборка: ${visual.sampledPixels} • эксперимент, не сигнал")
                 }
                 // Only transient color statistics are calculated; screenshots are not saved.
             } finally {
