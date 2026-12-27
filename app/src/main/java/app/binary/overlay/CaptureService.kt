@@ -338,9 +338,22 @@ class CaptureService : Service() {
                 val blockReason=warnings
                 val reasons=result.optJSONArray("reasons")?.let{arr->(0 until arr.length()).joinToString("; "){arr.optString(it)}}?:""
                 val invalid=result.optJSONArray("invalidations")?.let{arr->(0 until arr.length()).joinToString("; "){arr.optString(it)}}?:""
-                publishStatus("$label • $pairSeen • $tfSeen\nУВЕРЕННОСТЬ МОДЕЛИ: $confidence% (не статистическая вероятность)\n$calibrationText\nВход: $entry • Экспирация: $expiry\n$setup\n$blockReason\nПричины: $reasons\nОтмена: $invalid\nКачество данных: $quality")
+                val candidateText=result.optJSONArray("candidates")?.let { arr ->
+                    (0 until min(arr.length(),3)).joinToString("\\n") { index ->
+                        val item=arr.optJSONObject(index) ?: JSONObject()
+                        val direction=item.optString("direction","WAIT")
+                        val chance=item.optInt("confidence",0).coerceIn(0,100)
+                        val trigger=item.optString("trigger","условие не указано")
+                        val zone=item.optString("entry_zone","не определена")
+                        val horizon=item.optString("expiry","не определено")
+                        val pattern=item.optString("pattern","фигура не указана")
+                        val risk=item.optString("risk","риск не указан")
+                        "${index+1}. $direction • $chance% • триггер: $trigger • вход: $zone • срок: $horizon • $pattern • риск: $risk"
+                    }
+                }.orEmpty().ifBlank { "Другие сценарии не подтверждены" }
+                publishStatus("$label • $pairSeen • $tfSeen\nУВЕРЕННОСТЬ МОДЕЛИ: $confidence% (не статистическая вероятность)\n$calibrationText\nВход: $entry • Экспирация: $expiry\n$setup\nСЦЕНАРИИ (до 3):\\n$candidateText\n$blockReason\nПричины: $reasons\nОтмена: $invalid\nКачество данных: $quality")
                 if(autoSearchEnabled && (action=="WAIT" || confidence<70 || quality=="POOR")){ publishStatus("АВТОПОИСК • подходящей точки пока нет\nСледующая проверка через 3 секунды\n$pairSeen • $tfSeen\nУверенность последней оценки: $confidence%") ; scheduleNextAutoScan() }
-                else if(autoSearchEnabled && (action=="BUY" || action=="SELL")){ autoSearchEnabled=false; autoHandler.removeCallbacks(autoRunnable); publishStatus("$label • ТОЧКА ВХОДА НАЙДЕНА • автопоиск остановлен\n$pairSeen • $tfSeen\nУВЕРЕННОСТЬ МОДЕЛИ: $confidence%\n$calibrationText\n$entry • $expiry\n$setup\n$blockReason") }
+                else if(autoSearchEnabled && (action=="BUY" || action=="SELL")){ autoSearchEnabled=false; autoHandler.removeCallbacks(autoRunnable); publishStatus("$label • ТОЧКА ВХОДА НАЙДЕНА • автопоиск остановлен\n$pairSeen • $tfSeen\nУВЕРЕННОСТЬ МОДЕЛИ: $confidence%\n$calibrationText\n$entry • $expiry\n$setup\nСЦЕНАРИИ (до 3):\n$candidateText\n$blockReason") }
             }catch(e:Exception){
                 lastAutoFingerprint=null
                 val diagnostic = "ОШИБКА ПРОГНОЗА: " + (e.message ?: e.javaClass.simpleName)
