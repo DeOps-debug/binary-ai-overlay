@@ -1,0 +1,72 @@
+package app.binary.overlay
+
+import android.content.Context
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
+
+/** Cheap on-device pre-filter: decides whether a frame is worth sending to DeepSeek. */
+internal object SetupScanner {
+    data class Result(val candidate:Boolean,val direction:String,val score:Int,val confidence:Int,val patterns:List<String>,val regime:String,val summary:String)
+    private data class Candle(val high:Double,val low:Double,val open:Double,val close:Double,val bullish:Boolean) {
+        val body get()=abs(close-open)
+        val range get()=max(0.01,high-low)
+        val upperWick get()=max(0.0,high-max(open,close))
+        val lowerWick get()=max(0.0,min(open,close)-low)
+    }
+    fun scan(context:Context,data:String):Result {
+        val rx=Regex("""color=(GREEN|RED), highY=(-?\d+), lowY=(-?\d+), openY=(-?\d+), closeY=(-?\d+), bodyPx=(\d+)""")
+        val candles=rx.findAll(data).mapNotNull { m ->
+            val hy=m.groupValues[2].toDoubleOrNull() ?: return@mapNotNull null
+            val ly=m.groupValues[3].toDoubleOrNull() ?: return@mapNotNull null
+            val oy=m.groupValues[4].toDoubleOrNull() ?: return@mapNotNull null
+            val cy=m.groupValues[5].toDoubleOrNull() ?: return@mapNotNull null
+            Candle(-hy,-ly,-oy,-cy,m.groupValues[1]=="GREEN")
+        }.toList().takeLast(30)
+        if(candles.size<8) return Result(false,"WAIT",0,0,emptyList(),"нет данных","Локальный фильтр: недостаточно свечей ("+candles.size+"/8)")
+        val last=candles.last(); val prev=candles[candles.lastIndex-1]
+        val patterns=mutableListOf<String>(); var score=0
+        if(last.body>0.5 && last.lowerWick>=last.body*2.0 && last.upperWick<=last.body) { patterns+="Молот"; score+=if(last.bullish) 2 else 1 }
+        if(last.body>0.5 && last.upperWick>=last.body*2.0 && last.lowerWick<=last.body) { patterns+="Падающая звезда"; score+=if(last.bullish) -1 else -2 }
+        if(last.body/last.range<=0.10) patterns+="Доджи"
+        if(!prev.bullish && last.bullish && last.open<=prev.close && last.close>=prev.open && last.body>=prev.body*0.85) { patterns+="Бычье поглощение"; score+=3 }
+        if(prev.bullish && !last.bullish && last.open>=prev.close && last.close<=prev.open && last.body>=prev.body*0.85) { patterns+="Медвежье поглощение"; score-=3 }
+        if(candles.size>=3) {
+            val a=candles[candles.lastIndex-2]; val b=prev; val mid=(a.open+a.close)/2.0
+            if(!a.bullish && b.body/b.range<0.30 && last.bullish && last.body/last.range>0.40 && last.close>mid) { patterns+="Утренняя звезда"; score+=3 }
+            if(a.bullish && b.body/b.range<0.30 && !last.bullish && last.body/last.range>0.40 && last.close<mid) { patterns+="Вечерняя звезда"; score-=3 }
+        }
+        val recent=candles.dropLast(1).takeLast(12)
+        if(recent.size>=8) {
+            val resistance=recent.maxOf { it.high }; val support=recent.minOf { it.low }
+            val tolerance=max(2.0,(resistance-support)*0.045)
+            if(recent.count { abs(it.high-resistance)<=tolerance }>=2 && last.close<resistance-tolerance) { patterns+="Двойная вершина / сопротивление"; score-=2 }
+            if(recent.count { abs(it.low-support)<=tolerance }>=2 && last.close>support+tolerance) { patterns+="Двойное дно / поддержка"; score+=2 }
+            if(last.close>resistance) { patterns+="Пробой сопротивления"; score+=2 }
+            else if(last.close<support) { patterns+="Пробой поддержки"; score-=2 }
+        }
+        val closes=candles.map { it.close }; val fast=ema(closes.takeLast(8),5); val slow=ema(closes.takeLast(18),13)
+        val up=fast>slow; val down=fast<slow
+        if(up) score++; if(down) score--
+        if(last.bullish && up) score++; if(!last.bullish && down) score--
+        val span=(candles.maxOf { it.high }-candles.minOf { it.low }).coerceAtLeast(1.0)
+        val strength=abs(fast-slow)/span
+        val regime=when { strength>0.12 -> if(up) "восходящий тренд" else "нисходящий тренд"; else -> "боковое движение / диапазон" }
+        val distinct=patterns.distinct()
+        val learned=distinct.sumOf { PatternLearning.adjustment(context,it) }.coerceIn(-2,2)
+        score=(score+learned).coerceIn(-10,10)
+        val direction=when { score>=3 -> "BUY"; score<=-3 -> "SELL"; else -> "WAIT" }
+        val candidate=direction!="WAIT" && (distinct.isNotEmpty() || strength>0.18)
+        val confidence=if(candidate) (48+abs(score)*6).coerceIn(55,88) else (35+abs(score)*4).coerceAtMost(65)
+        val summary="Локальный фильтр: "+(if(candidate) "КАНДИДАТ "+direction else "ПРОПУСК API")+" • балл "+score+" • "+regime+
+            (if(distinct.isNotEmpty()) " • фигуры: "+distinct.joinToString() else "")+
+            (if(learned!=0) " • поправка обучения: "+learned else "")
+        return Result(candidate,direction,score,confidence,distinct,regime,summary)
+    }
+    private fun ema(v:List<Double>,period:Int):Double {
+        if(v.isEmpty()) return 0.0
+        val alpha=2.0/(period+1.0); var value=v.first()
+        for(i in 1 until v.size) value=v[i]*alpha+value*(1.0-alpha)
+        return value
+    }
+}
