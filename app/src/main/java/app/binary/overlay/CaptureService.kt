@@ -328,13 +328,17 @@ class CaptureService : Service() {
         aiExecutor.execute{
             try{
                 publishStatus("4 АГЕНТА DEEPSEEK АНАЛИЗИРУЮТ $pair • $timeframe…")
-                val newsFeedVerified = prefs.getBoolean("news_calendar_verified", false)
-                val newsEvents = prefs.getString("news_events_json", null)?.let { raw ->
-                    try {
-                        val array = JSONArray(raw)
-                        (0 until array.length()).map { array.optString(it) }.filter { it.isNotBlank() }
-                    } catch (_: Exception) { emptyList() }
-                } ?: emptyList()
+                val calendarSnapshot = EconomicCalendarClient.loadForPair(this@CaptureService, pair)
+                val newsFeedVerified = calendarSnapshot.verified
+                val calendarBlocked = calendarSnapshot.blockedEvent != null
+                val newsEvents = buildList {
+                    addAll(calendarSnapshot.promptLines())
+                    calendarSnapshot.blockedEvent?.let {
+                        add("ЛОКАЛЬНАЯ БЛОКИРОВКА: HIGH событие ${it.currency} • ${it.title}")
+                    }
+                    if (!calendarSnapshot.verified) add("КАЛЕНДАРЬ НЕ ПОДТВЕРЖДЁН: ${calendarSnapshot.message}")
+                }
+                publishStatus("ЭКОНОМ.КАЛЕНДАРЬ: ${calendarSnapshot.message}")
                 val volatilityAtrPercent = if (prefs.contains("volatility_atr_percent")) {
                     prefs.getFloat("volatility_atr_percent", Float.NaN).takeIf { it.isFinite() }?.toDouble()
                 } else null
@@ -348,6 +352,7 @@ class CaptureService : Service() {
                     chartBase64 = image,
                     newsFeedVerified = newsFeedVerified,
                     newsEvents = newsEvents,
+                    calendarBlocked = calendarBlocked,
                     volatilityAtrPercent = volatilityAtrPercent
                 ).json
                 val rawAction=result.optString("action","WAIT").trim().uppercase()
@@ -432,7 +437,7 @@ class CaptureService : Service() {
                     }
                 }.orEmpty().ifBlank { "Другие сценарии не подтверждены" }
                 val nextScanNote = if(autoSearchEnabled && (action=="WAIT" || confidence<70 || quality=="POOR"))
-                    "\nАВТОПОИСК ПРОДОЛЖАЕТСЯ • следующая проверка через 4 секунды" else ""
+                    "\nАВТОПОИСК ПРОДОЛЖАЕТСЯ • следующая проверка через 3 секунды" else ""
                 publishStatus("$label • $pairSeen • $tfSeen\nФУНДАМЕНТ / ФОН: $fundamental • $marketPhase\nТЕХНИКА: $trendMomentum\nГЕОМЕТРИЯ И СВЕЧИ: $structureLevels • $candleAction\nПРАВИЛО ИЗ БАЗЫ: $ruleFromKnowledge\nСПОР 4 АГЕНТОВ: $agentsLog\nУВЕРЕННОСТЬ МОДЕЛИ: $confidence% (не статистическая вероятность)\n$calibrationText\nТриггер: $trigger • Вход: $entry • Экспирация: $expiry\n$setup\nСЦЕНАРИИ (до 3):\n$candidateText\n$blockReason\nПричины: $reasons\nОтмена: $invalid\nКачество данных: $quality$nextScanNote")
                 if(autoSearchEnabled && (action=="WAIT" || confidence<70 || quality=="POOR")) {
                     scheduleNextAutoScan()
