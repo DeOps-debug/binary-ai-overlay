@@ -283,7 +283,7 @@ class OverlayService : Service() {
             LinearLayout.LayoutParams.MATCH_PARENT,
             (resources.displayMetrics.heightPixels * 0.58f).toInt().coerceAtLeast(220)
         ))
-        AlertDialog.Builder(this)
+        val dialog = AlertDialog.Builder(this)
             .setTitle("Результат анализа • ${PAIRS[pairIndex]} • ${FRAMES[frameIndex]}")
             .setView(body)
             .setNegativeButton("НОВЫЙ ПРОГНОЗ") { _, _ ->
@@ -296,7 +296,16 @@ class OverlayService : Service() {
             }
             .setNeutralButton("РАЗМЕТКА") { _, _ -> showAnnotation() }
             .setPositiveButton("ЗАКРЫТЬ", null)
-            .show()
+            .create()
+        showOverlayDialog(dialog)
+    }
+
+    // Dialogs created from a Service have no Activity window token.
+    // They must use the overlay window type, otherwise Android/MIUI can crash
+    // the process with BadTokenException when the user taps DETAILS.
+    private fun showOverlayDialog(dialog: AlertDialog) {
+        dialog.window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
+        dialog.show()
     }
 
     private fun showSelectionDialog(title: String, items: List<String>, selected: Int, onSelected: (Int) -> Unit) {
@@ -338,12 +347,13 @@ class OverlayService : Service() {
             scaleType = ImageView.ScaleType.FIT_CENTER
             setBackgroundColor(0xFF101820.toInt())
         }
-        AlertDialog.Builder(this)
+        val dialog = AlertDialog.Builder(this)
             .setTitle("Разметка графика")
             .setView(image)
             .setPositiveButton("Закрыть") { _, _ -> bitmap.recycle() }
             .setOnCancelListener { bitmap.recycle() }
-            .show()
+            .create()
+        showOverlayDialog(dialog)
     }
 
     private fun saveSelection() {
