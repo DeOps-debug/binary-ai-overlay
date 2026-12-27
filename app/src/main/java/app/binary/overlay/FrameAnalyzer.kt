@@ -66,7 +66,10 @@ internal object FrameAnalyzer {
         if(last.color==1 && prev.color==2 && last.body>prev.body)score-=2
         val dir=when{score>=3->"ВВЕРХ";score<=-3->"ВНИЗ";else->"НЕТ ПРОГНОЗА"}
         val conf=if(dir=="НЕТ ПРОГНОЗА")0 else (50+abs(score)*6).coerceAtMost(85)
-        val candleData=seq.mapIndexed { index, candle -> "${index+1}: x=${candle.x}, color=${if(candle.color==2) "GREEN" else "RED"}, highY=${candle.high}, lowY=${candle.low}, openY=${candle.open}, closeY=${candle.close}, bodyPx=${candle.body}" }.joinToString("\\n")\n        return Summary(seq.size,dir,conf,rv,if(fast>slow)"вверх" else "вниз","балл $score • RSI $rv • EMA5/13 • последние свечи: зелёных $up, красных $down", candleData)
+        val candleData = seq.mapIndexed { index, candle ->
+            "${index + 1}: x=${candle.x}, color=${if (candle.color == 2) "GREEN" else "RED"}, highY=${candle.high}, lowY=${candle.low}, openY=${candle.open}, closeY=${candle.close}, bodyPx=${candle.body}"
+        }.joinToString("\n")
+        return Summary(seq.size,dir,conf,rv,if(fast>slow)"вверх" else "вниз","балл $score • RSI $rv • EMA5/13 • последние свечи: зелёных $up, красных $down", candleData)
     }
     private fun ema(v:List<Double>,n:Int):Double {val a=2.0/(n+1);var e=v.first();for(i in 1 until v.size)e=v[i]*a+e*(1-a);return e}
     private fun rsi(v:List<Double>):Int {var g=0.0;var loss=0.0;for(i in max(1,v.size-14) until v.size){val z=v[i]-v[i-1];if(z>0)g+=z else loss-=z};if(loss==0.0)return 100;return (100-100/(1+g/loss)).toInt().coerceIn(0,100)}
