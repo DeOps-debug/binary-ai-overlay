@@ -49,7 +49,7 @@ internal object FourAgentDeepSeekEngine {
             .put("candle_geometry_pixels_not_ohlc", candleData)
             .put("news_feed_verified", newsFeedVerified)
             .put("news_events", JSONArray(newsEvents))
-            .put("volatility_atr_percent", volatilityAtrPercent ?: JSONObject.NULL)
+            .put("volatility_atr_percent", volatilityAtrPercent ?: JSONObject.NULL)\n            .put("max_volatility_atr_percent", 0.8)
         val a1Future = CompletableFuture.supplyAsync {
             request(apiKey, a1Prompt, "Рынок: $market\nПроведи технический анализ.", headerBase64, chartBase64, 500)
         }
@@ -64,10 +64,10 @@ internal object FourAgentDeepSeekEngine {
         val a4 = request(apiKey, a4Prompt, stage4.toString(), null, null, 650)
         val out = JSONObject(a4.toString())
 
-        val skepticRisk = a3.optBoolean("material_risk", true)
+        val effectiveAgent2Status = if (!newsFeedVerified || volatilityAtrPercent == null) "BLOCK" else a2.optString("status", "BLOCK").uppercase()\n        val skepticRisk = a3.optBoolean("material_risk", true)
         val signal = out.optString("signal", "SKIP").uppercase()
         val blockReason = FourAgentVerdictPolicy.blockReason(
-            agent2Status = a2.optString("status", "BLOCK").uppercase(),
+            agent2Status = effectiveAgent2Status,
             skepticRisk = skepticRisk,
             judgeSignal = signal,
             technicalDirection = a1.optString("direction", "NONE").uppercase(),
@@ -85,11 +85,11 @@ internal object FourAgentDeepSeekEngine {
             out.put("reasons", reasons)
         }
         val a1Log = "А1: " + a1.optString("direction", "NONE") + " — " + a1.optString("trend", "нет вывода")
-        val a2Log = "А2: " + a2.optString("status", "BLOCK") + " — " + a2.optString("reason", "нет данных")
+        val a2Log = "А2: " + effectiveAgent2Status + " — " + a2.optString("reason", "нет данных")
         val a3Log = "А3: risk=" + skepticRisk + " — " + a3.optString("conclusion", "нет вывода")
         val a4Log = "А4: " + out.optString("signal", "SKIP") + " — " + out.optString("reason", "нет вывода")
-        out.put("agent2_status", a2.optString("status", "BLOCK"))
-            .put("agent2_news_check", a2.optString("news_check", "UNKNOWN"))
+        out.put("agent2_status", effectiveAgent2Status)
+            .put("agent2_news_check", if (!newsFeedVerified) "UNKNOWN" else a2.optString("news_check", "UNKNOWN"))
             .put("agent2_reason", a2.optString("reason", "Нет данных"))
             .put("agent3_material_risk", skepticRisk)
             .put("agent3_risks", a3.optJSONArray("risks") ?: JSONArray())
