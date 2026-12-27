@@ -70,7 +70,7 @@ class CaptureService : Service() {
     private val forecastReceiver=object:BroadcastReceiver(){
         override fun onReceive(context:Context?,intent:Intent?){
             when(intent?.action){
-                ACTION_AUTO_START -> { autoSearchEnabled=true; autoHandler.removeCallbacks(autoRunnable); publishStatus("АВТОПОИСК ВКЛЮЧЁН • анализ каждые 20 секунд"); runForecast() }
+                ACTION_AUTO_START -> { autoSearchEnabled=true; autoHandler.removeCallbacks(autoRunnable); publishStatus("АВТОПОИСК ВКЛЮЧЁН • анализ каждые 3 секунды"); runForecast() }
                 ACTION_AUTO_STOP -> { autoSearchEnabled=false; autoHandler.removeCallbacks(autoRunnable); publishStatus("Автопоиск остановлен") }
                 else -> runForecast()
             }
@@ -101,7 +101,7 @@ class CaptureService : Service() {
         if(data==null||code==0){publishStatus("Нет разрешения на захват экрана");stopSelf();return START_NOT_STICKY}
         try{
             val manager=getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-            projection=manager.getMediaProjection(code,data);startFrameCapture();autoSearchEnabled=true;publishStatus("Захват запущен • АВТОПОИСК ТОЧКИ ВХОДА ВКЛЮЧЁН • анализ каждые 20 секунд")
+            projection=manager.getMediaProjection(code,data);startFrameCapture();autoSearchEnabled=true;publishStatus("Захват запущен • АВТОПОИСК ТОЧКИ ВХОДА ВКЛЮЧЁН • анализ каждые 3 секунды")
         }catch(e:Exception){publishStatus("Ошибка захвата: "+e.javaClass.simpleName);stopCapture();stopSelf()}
         return START_NOT_STICKY
     }
@@ -237,7 +237,7 @@ class CaptureService : Service() {
         return Base64.encodeToString(output.toByteArray(),Base64.NO_WRAP)
     }
 
-    private fun scheduleNextAutoScan(){ if(autoSearchEnabled) autoHandler.postDelayed(autoRunnable,20000L) }
+    private fun scheduleNextAutoScan(){ if(autoSearchEnabled) autoHandler.postDelayed(autoRunnable,3000L) }
 
     private fun runForecast(){
         if(!forecastInProgress.compareAndSet(false,true)){ publishStatus("Анализ уже выполняется…"); return }
@@ -292,7 +292,7 @@ class CaptureService : Service() {
                 val reasons=result.optJSONArray("reasons")?.let{arr->(0 until arr.length()).joinToString("; "){arr.optString(it)}}?:""
                 val invalid=result.optJSONArray("invalidations")?.let{arr->(0 until arr.length()).joinToString("; "){arr.optString(it)}}?:""
                 publishStatus("$label • $pairSeen • $tfSeen\nУВЕРЕННОСТЬ МОДЕЛИ: $confidence% (не статистическая вероятность)\nВход: $entry • Экспирация: $expiry\n$setup\n$blockReason\nПричины: $reasons\nОтмена: $invalid\nКачество данных: $quality")
-                if(autoSearchEnabled && (action=="WAIT" || confidence<70 || quality=="POOR")){ publishStatus("АВТОПОИСК • подходящей точки пока нет\nСледующая проверка через 20 секунд\n$pairSeen • $tfSeen\nУверенность последней оценки: $confidence%") ; scheduleNextAutoScan() }
+                if(autoSearchEnabled && (action=="WAIT" || confidence<70 || quality=="POOR")){ publishStatus("АВТОПОИСК • подходящей точки пока нет\nСледующая проверка через 3 секунды\n$pairSeen • $tfSeen\nУверенность последней оценки: $confidence%") ; scheduleNextAutoScan() }
                 else if(autoSearchEnabled && (action=="BUY" || action=="SELL")){ autoSearchEnabled=false; autoHandler.removeCallbacks(autoRunnable); publishStatus("$label • ТОЧКА ВХОДА НАЙДЕНА • автопоиск остановлен\n$pairSeen • $tfSeen\nУВЕРЕННОСТЬ МОДЕЛИ: $confidence%\n$entry • $expiry\n$setup\n$blockReason") }
             }catch(e:Exception){
                 val diagnostic = "ОШИБКА ПРОГНОЗА: " + (e.message ?: e.javaClass.simpleName)
