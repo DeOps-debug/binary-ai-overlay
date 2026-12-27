@@ -26,7 +26,7 @@ internal object SecureKeyStore {
     }
 
     fun read(context: android.content.Context): String? {
-        val packed = context.getSharedPreferences(PREFS, 0).getString("deepseek_key", null) ?: return null
+        val packed = context.getSharedPreferences(PREFS, 0).getString("openrouter_key", null) ?: return null
         return try {
             val parts = packed.split(":", limit = 2)
             val cipher = Cipher.getInstance(CIPHER)
