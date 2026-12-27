@@ -49,7 +49,8 @@ internal object FourAgentDeepSeekEngine {
             .put("candle_geometry_pixels_not_ohlc", candleData)
             .put("news_feed_verified", newsFeedVerified)
             .put("news_events", JSONArray(newsEvents))
-            .put("volatility_atr_percent", volatilityAtrPercent ?: JSONObject.NULL)\n            .put("max_volatility_atr_percent", 0.8)
+            .put("volatility_atr_percent", volatilityAtrPercent ?: JSONObject.NULL)
+            .put("max_volatility_atr_percent", 0.8)
         val a1Future = CompletableFuture.supplyAsync {
             request(apiKey, a1Prompt, "Рынок: $market\nПроведи технический анализ.", headerBase64, chartBase64, 500)
         }
@@ -64,7 +65,8 @@ internal object FourAgentDeepSeekEngine {
         val a4 = request(apiKey, a4Prompt, stage4.toString(), null, null, 650)
         val out = JSONObject(a4.toString())
 
-        val effectiveAgent2Status = if (!newsFeedVerified || volatilityAtrPercent == null) "BLOCK" else a2.optString("status", "BLOCK").uppercase()\n        val skepticRisk = a3.optBoolean("material_risk", true)
+        val effectiveAgent2Status = if (!newsFeedVerified || volatilityAtrPercent == null) "BLOCK" else a2.optString("status", "BLOCK").uppercase()
+        val skepticRisk = a3.optBoolean("material_risk", true)
         val signal = out.optString("signal", "SKIP").uppercase()
         val blockReason = FourAgentVerdictPolicy.blockReason(
             agent2Status = effectiveAgent2Status,
@@ -79,7 +81,7 @@ internal object FourAgentDeepSeekEngine {
             out.put("signal", "SKIP").put("action", "WAIT")
                 .put("entry_point", "Нет входа").put("entry_zone", "Нет входа")
                 .put("reason", blockReason)
-                .put("news_status", if (a2.optString("status", "BLOCK") != "CLEAR") "BLOCKED" else "UNKNOWN")
+                .put("news_status", if (effectiveAgent2Status != "CLEAR") "BLOCKED" else "UNKNOWN")
             val reasons = out.optJSONArray("reasons") ?: JSONArray()
             reasons.put(blockReason)
             out.put("reasons", reasons)
