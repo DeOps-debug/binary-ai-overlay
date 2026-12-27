@@ -130,9 +130,9 @@ class CaptureService : Service() {
                         else -> "НЕТ ПОДТВЕРЖДЁННОЙ ТОЧКИ"
                     }
                     val instantStatus=if(instantScan.candidate) {
-                        "ЛОКАЛЬНЫЙ КАНДИДАТ $instantDirection • ${instantScan.confidence}% (эвристика, не вероятность выигрыша)\\n${instantScan.summary}\\nDeepSeek проверяет сценарий…"
+                        "ЛОКАЛЬНЫЙ КАНДИДАТ $instantDirection • ${instantScan.confidence}% (эвристика, не вероятность выигрыша)\n${instantScan.summary}\nDeepSeek проверяет сценарий…"
                     } else {
-                        "ЛОКАЛЬНЫЙ СКАН • $instantDirection\\n${instantScan.summary}\\nОжидание подтверждения…"
+                        "ЛОКАЛЬНЫЙ СКАН • $instantDirection\n${instantScan.summary}\nОжидание подтверждения…"
                     }
                     publishStatus(instantStatus)
                     getSharedPreferences("binary_overlay",MODE_PRIVATE).edit()
