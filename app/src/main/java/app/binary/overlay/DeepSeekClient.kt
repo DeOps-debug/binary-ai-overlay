@@ -30,7 +30,9 @@ $candleData
         val content = JSONArray()
             .put(JSONObject().put("type", "text").put("text", userText))
             .put(JSONObject().put("type", "image_url").put("image_url",
-                JSONObject().put("url", "data:image/jpeg;base64,$imageBase64").put("detail", "original")))
+                JSONObject().put("url", "data:image/jpeg;base64,$fullScreenBase64").put("detail", "original")))
+            .put(JSONObject().put("type", "image_url").put("image_url",
+                JSONObject().put("url", "data:image/jpeg;base64,$chartBase64").put("detail", "original")))
         val messages = JSONArray()
             .put(JSONObject().put("role", "system").put("content", system))
             .put(JSONObject().put("role", "user").put("content", content))
