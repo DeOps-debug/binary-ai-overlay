@@ -36,6 +36,12 @@ class OverlayService : Service() {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (intent?.action != CaptureService.ACTION_CAPTURE_STATUS) return
             val message = intent.getStringExtra(CaptureService.EXTRA_STATUS) ?: return
+            val recognizedPair=Regex("[A-Z]{3}/[A-Z]{3}").find(message)?.value
+            if(recognizedPair!=null) {
+                val knownIndex=PAIRS.indexOf(recognizedPair)
+                if(knownIndex>=0) pairIndex=knownIndex
+                pairView?.text="РАСПОЗНАНО: $recognizedPair • ТФ: ${FRAMES[frameIndex]}"
+            }
             val firstLine = message.substringBefore("\n")
             val signalLine = message.lineSequence().firstOrNull { it.contains("ВВЕРХ") || it.contains("ВНИЗ") || it.contains("НЕТ СДЕЛКИ") }
             if (signalLine != null) {
