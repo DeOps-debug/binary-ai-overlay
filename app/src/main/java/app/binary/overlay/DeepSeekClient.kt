@@ -12,7 +12,7 @@ internal object DeepSeekClient {
      */
     fun testConnection(apiKey: String): String {
         val body = JSONObject()
-            .put("model", "deepseek-flash")
+            .put("model", "deepseek-chat")
             .put("messages", JSONArray().put(
                 JSONObject().put("role", "user").put("content", "Ответь одним словом: OK")
             ))
@@ -51,7 +51,7 @@ internal object DeepSeekClient {
             val answer = response.optJSONArray("choices")?.optJSONObject(0)
                 ?.optJSONObject("message")?.optString("content").orEmpty().trim()
             if (answer.isBlank()) throw IllegalStateException("DeepSeek ответил HTTP 200, но текст ответа пустой. Ответ: ${responseText.take(250)}")
-            val model = response.optString("model", "deepseek-flash")
+            val model = response.optString("model", "deepseek-chat")
             return "ПОДКЛЮЧЕНИЕ УСПЕШНО • HTTP 200 • модель: $model • ответ: ${answer.take(40)}"
         } catch (e: java.net.SocketTimeoutException) {
             throw IllegalStateException("Тайм-аут: DeepSeek не ответил за 30 секунд. Проверь интернет или повтори позже.")
@@ -140,7 +140,7 @@ OCR-текст экрана: $screenText. Первое изображение �
             .put(JSONObject().put("role", "system").put("content", system))
             .put(JSONObject().put("role", "user").put("content", content))
         val body = JSONObject()
-            .put("model", "deepseek-flash")
+            .put("model", "deepseek-chat")
             .put("messages", messages)
             .put("thinking", JSONObject().put("type", "disabled"))
             .put("response_format", JSONObject().put("type", "json_object"))
