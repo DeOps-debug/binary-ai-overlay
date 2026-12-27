@@ -98,7 +98,7 @@ class OverlayService : Service() {
                 }
             }
         }
-        selectors.addView(pairButton, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        selectors.addView(pairButton!!, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         frameButton = Button(this).apply {
             text = "ТФ: ${FRAMES[frameIndex]}"
             setOnClickListener {
@@ -107,7 +107,7 @@ class OverlayService : Service() {
                 }
             }
         }
-        selectors.addView(frameButton, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        selectors.addView(frameButton!!, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         root.addView(selectors)
         root.addView(Button(this).apply {
             text = "АВТОПОИСК ТОЧКИ ВХОДА"
@@ -159,7 +159,7 @@ class OverlayService : Service() {
             setOnClickListener {
                 val pattern = getSharedPreferences("binary_overlay", MODE_PRIVATE).getString("last_setup_patterns", "Без названия") ?: "Без названия"
                 PatternLearning.record(this@OverlayService, pattern, true)
-                statusView?.text = "Результат записан для обучения: "+pattern+"\\n"+PatternLearning.stats(this@OverlayService, pattern)
+                statusView?.text = "Результат записан для обучения: "+pattern+"\n"+PatternLearning.stats(this@OverlayService, pattern)
             }
         }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         feedbackRow.addView(Button(this).apply {
@@ -167,7 +167,7 @@ class OverlayService : Service() {
             setOnClickListener {
                 val pattern = getSharedPreferences("binary_overlay", MODE_PRIVATE).getString("last_setup_patterns", "Без названия") ?: "Без названия"
                 PatternLearning.record(this@OverlayService, pattern, false)
-                statusView?.text = "Результат записан для обучения: "+pattern+"\\n"+PatternLearning.stats(this@OverlayService, pattern)
+                statusView?.text = "Результат записан для обучения: "+pattern+"\n"+PatternLearning.stats(this@OverlayService, pattern)
             }
         }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         root.addView(feedbackRow)
