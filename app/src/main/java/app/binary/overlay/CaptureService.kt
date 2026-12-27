@@ -4,12 +4,16 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ServiceInfo
+import android.graphics.Bitmap
 import android.graphics.PixelFormat
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
+import android.media.Image
 import android.media.ImageReader
 import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
@@ -17,9 +21,15 @@ import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.IBinder
+import android.util.Base64
 import android.util.DisplayMetrics
 import android.view.WindowManager
+import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.math.max
+import kotlin.math.min
 
 class CaptureService : Service() {
     companion object {
@@ -37,10 +47,27 @@ class CaptureService : Service() {
     private var workerHandler:Handler?=null
     private val stopped=AtomicBoolean(false)
     private var frameCount=0L
+    @Volatile private var latestImageBase64:String?=null
+    @Volatile private var latestCandleData="Нет распознанных свечей"
+    private val aiExecutor=Executors.newSingleThreadExecutor()
+    private var forecastReceiverRegistered=false
+
+    private val forecastReceiver=object:BroadcastReceiver(){
+        override fun onReceive(context:Context?,intent:Intent?){ runForecast() }
+    }
     private val projectionCallback=object:MediaProjection.Callback(){
         override fun onStop(){stopCapture();stopSelf()}
     }
-    override fun onStartCommand(intent:Intent?,flags:Int,startId:Int):Int {
+
+    override fun onCreate(){
+        super.onCreate()
+        val filter=IntentFilter(OverlayService.ACTION_FORECAST)
+        if(Build.VERSION.SDK_INT>=33)registerReceiver(forecastReceiver,filter,Context.RECEIVER_NOT_EXPORTED)
+        else { @Suppress("DEPRECATION") registerReceiver(forecastReceiver,filter) }
+        forecastReceiverRegistered=true
+    }
+
+    override fun onStartCommand(intent:Intent?,flags:Int,startId:Int):Int{
         createChannel()
         val notification=Notification.Builder(this,CHANNEL_ID).setContentTitle("BINARY AI OVERLAY")
             .setContentText("Анализ графика после разрешения пользователя").setSmallIcon(android.R.drawable.ic_menu_view).build()
@@ -53,10 +80,11 @@ class CaptureService : Service() {
         if(data==null||code==0){publishStatus("Нет разрешения на захват экрана");stopSelf();return START_NOT_STICKY}
         try{
             val manager=getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-            projection=manager.getMediaProjection(code,data);startFrameCapture();publishStatus("Захват запущен • распознаём свечи")
+            projection=manager.getMediaProjection(code,data);startFrameCapture();publishStatus("Захват запущен • выбери пару и ТФ, затем нажми ПРОГНОЗИРОВАТЬ")
         }catch(e:Exception){publishStatus("Ошибка захвата: "+e.javaClass.simpleName);stopCapture();stopSelf()}
         return START_NOT_STICKY
     }
+
     private fun startFrameCapture(){
         val metrics=DisplayMetrics()
         @Suppress("DEPRECATION")
@@ -70,18 +98,83 @@ class CaptureService : Service() {
             try{
                 frameCount++
                 if(frameCount==1L||frameCount%10L==0L){
-                    val a=FrameAnalyzer.summarize(this@CaptureService,image)
-                    val status=if(a.direction=="НЕТ ПРОГНОЗА")
-                        "Кадр $frameCount • НЕТ ПРОГНОЗА • свечей: "+a.candles+" • "+a.reason
-                    else
-                        "Кадр $frameCount • "+a.direction+" • эвристика: "+a.confidence+"% • свечей: "+a.candles+" • RSI: "+a.rsi+" • EMA: "+a.trend+" • "+a.reason
-                    publishStatus(status+" • экспериментальный анализ, не гарантия")
+                    val summary=FrameAnalyzer.summarize(this@CaptureService,image)
+                    latestCandleData=summary.candleData
+                    latestImageBase64=makeChartImage(image)
+                    val pair=getSharedPreferences("binary_overlay",MODE_PRIVATE).getString("selected_pair","EUR/USD")
+                    val tf=getSharedPreferences("binary_overlay",MODE_PRIVATE).getString("selected_timeframe","1m")
+                    publishStatus("График готов • $pair • $tf • обнаружено свечей: ${summary.candles} • нажми ПРОГНОЗИРОВАТЬ")
                 }
-            }finally{image.close()}
+            }catch(e:Exception){publishStatus("Ошибка распознавания кадра: "+e.javaClass.simpleName)}
+            finally{image.close()}
         },workerHandler)
         virtualDisplay=projection!!.createVirtualDisplay("BinaryAiOverlayCapture",width,height,metrics.densityDpi,
             DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,imageReader!!.surface,null,workerHandler)
     }
+
+    private fun makeChartImage(image:Image):String{
+        val prefs=getSharedPreferences("binary_overlay",MODE_PRIVATE)
+        val region=prefs.getString("chart_region","standard")?:"standard"
+        val defaults=when(region){"upper"->listOf(.10f,.90f,.12f,.65f);"lower"->listOf(.10f,.90f,.35f,.90f);else->listOf(.12f,.88f,.20f,.82f)}
+        val left=(image.width*(if(region=="custom")prefs.getFloat("region_left",defaults[0]) else defaults[0])).toInt().coerceIn(0,image.width-1)
+        val right=(image.width*(if(region=="custom")prefs.getFloat("region_right",defaults[1]) else defaults[1])).toInt().coerceIn(left+1,image.width)
+        val top=(image.height*(if(region=="custom")prefs.getFloat("region_top",defaults[2]) else defaults[2])).toInt().coerceIn(0,image.height-1)
+        val bottom=(image.height*(if(region=="custom")prefs.getFloat("region_bottom",defaults[3]) else defaults[3])).toInt().coerceIn(top+1,image.height)
+        val plane=image.planes[0];val buffer=plane.buffer
+        val width=right-left;val height=bottom-top
+        val pixels=IntArray(width*height)
+        for(y in 0 until height)for(x in 0 until width){
+            val index=(top+y)*plane.rowStride+(left+x)*plane.pixelStride
+            if(index+2<buffer.limit()){
+                val red=buffer.get(index).toInt() and 255
+                val green=buffer.get(index+1).toInt() and 255
+                val blue=buffer.get(index+2).toInt() and 255
+                val alpha=if(plane.pixelStride>=4)buffer.get(index+3).toInt() and 255 else 255
+                pixels[y*width+x]=(alpha shl 24) or (red shl 16) or (green shl 8) or blue
+            }
+        }
+        var bitmap=Bitmap.createBitmap(pixels,width,height,Bitmap.Config.ARGB_8888)
+        val maxSide=1400
+        if(max(bitmap.width,bitmap.height)>maxSide){
+            val scale=maxSide.toFloat()/max(bitmap.width,bitmap.height)
+            val scaled=Bitmap.createScaledBitmap(bitmap,(bitmap.width*scale).toInt().coerceAtLeast(1),(bitmap.height*scale).toInt().coerceAtLeast(1),true)
+            bitmap.recycle();bitmap=scaled
+        }
+        val output=ByteArrayOutputStream()
+        bitmap.compress(Bitmap.CompressFormat.JPEG,88,output)
+        bitmap.recycle()
+        return Base64.encodeToString(output.toByteArray(),Base64.NO_WRAP)
+    }
+
+    private fun runForecast(){
+        val key=SecureKeyStore.read(this)
+        if(key.isNullOrBlank()){publishStatus("Не найден DeepSeek API-ключ. Добавь его в настройках.");return}
+        val image=latestImageBase64
+        if(image.isNullOrBlank()){publishStatus("Пока нет снимка графика. Подожди несколько секунд после запуска захвата.");return}
+        val prefs=getSharedPreferences("binary_overlay",MODE_PRIVATE)
+        val pair=prefs.getString("selected_pair","EUR/USD")?:"EUR/USD"
+        val timeframe=prefs.getString("selected_timeframe","1m")?:"1m"
+        val candleData=latestCandleData
+        aiExecutor.execute{
+            try{
+                publishStatus("DeepSeek Vision анализирует $pair • $timeframe…")
+                val result=DeepSeekClient.forecast(key,pair,timeframe,candleData,image)
+                val action=result.optString("action","WAIT").uppercase()
+                val label=when(action){"BUY"->"ПОКУПКА / ВВЕРХ";"SELL"->"ПРОДАЖА / ВНИЗ";else->"НЕТ СДЕЛКИ"}
+                val confidence=result.optInt("confidence",0).coerceIn(0,100)
+                val setup=result.optString("setup","Сетап не описан")
+                val entry=result.optString("entry_zone","не определена")
+                val expiry=result.optString("expiry","не определено")
+                val pairSeen=result.optString("pair_seen",pair)
+                val tfSeen=result.optString("timeframe_seen",timeframe)
+                val quality=result.optString("data_quality","LIMITED")
+                val reasons=result.optJSONArray("reasons")?.let{arr->(0 until arr.length()).joinToString("; "){arr.optString(it)}}?:""
+                val invalid=result.optJSONArray("invalidations")?.let{arr->(0 until arr.length()).joinToString("; "){arr.optString(it)}}?:""
+                publishStatus("$label • $pairSeen • $tfSeen\nОценка сетапа: $confidence/100 (не статистическая вероятность)\nВход: $entry • Экспирация: $expiry\n$setup\nПричины: $reasons\nОтмена: $invalid\nКачество данных: $quality")
+            }catch(e:Exception){publishStatus("Ошибка DeepSeek: ${e.message?:e.javaClass.simpleName}")}
+        }
+    }
+
     private fun publishStatus(status:String){sendBroadcast(Intent(ACTION_CAPTURE_STATUS).setPackage(packageName).putExtra(EXTRA_STATUS,status))}
     private fun stopCapture(){
         if(!stopped.compareAndSet(false,true))return
@@ -96,6 +189,9 @@ class CaptureService : Service() {
             manager.createNotificationChannel(NotificationChannel(CHANNEL_ID,"Screen analysis",NotificationManager.IMPORTANCE_LOW))
         }
     }
-    override fun onDestroy(){stopCapture();super.onDestroy()}
+    override fun onDestroy(){
+        if(forecastReceiverRegistered){unregisterReceiver(forecastReceiver);forecastReceiverRegistered=false}
+        stopCapture();aiExecutor.shutdownNow();super.onDestroy()
+    }
     override fun onBind(intent:Intent?):IBinder?=null
 }
