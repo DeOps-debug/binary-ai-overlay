@@ -44,7 +44,7 @@ class OverlayService : Service() {
             setTextColor(0xFF72E0B2.toInt())
         })
         statusView = TextView(this).apply {
-            text = "Ожидание анализа графика…\nEUR/USD • таймфрейм: авто\nСигнал: нет данных"
+            text = "Ожидание анализа графика…\nВыбери валютную пару и таймфрейм в Pocket Option"
             textSize = 13f
             setTextColor(0xFFFFFFFF.toInt())
             setPadding(0, 10, 0, 8)
