@@ -24,7 +24,7 @@ class FourAgentVerdictPolicyTest {
     }
 
     @Test fun agent2BlockAlwaysWins() {
-        assertEquals("Агент 2: новостной/волатильностный фильтр заблокировал рынок", check(a2 = "BLOCK"))
+        assertEquals("Агент 2: обнаружено плохое качество изображения или аномальный рынок", check(a2 = "BLOCK"))
         assertNull(check(a2 = "UNKNOWN"))
     }
 
