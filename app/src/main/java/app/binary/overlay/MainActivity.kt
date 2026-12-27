@@ -8,6 +8,8 @@ import android.os.Bundle
 import android.provider.Settings
 import android.view.View
 import android.widget.Button
+import android.widget.EditText
+import android.text.InputType
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.SeekBar
@@ -68,6 +70,32 @@ class MainActivity : Activity() {
             setOnClickListener { setPreset("standard") }
         })
         root.addView(label("Для анализа выбери только область свечного графика. Панели, шкалы и индикаторы брокера исключи из области.", 12f))
+        root.addView(label("DEEPSEEK API", 18f))
+        root.addView(label("Вставь API-ключ из кабинета DeepSeek. Ключ хранится на устройстве в зашифрованном виде и не попадает в GitHub.", 13f))
+        val apiKeyInput = EditText(this).apply {
+            hint = "DeepSeek API key"
+            setSingleLine(true)
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            setTextColor(0xFFFFFFFF.toInt())
+            setHintTextColor(0xFF9AA7B8.toInt())
+        }
+        root.addView(apiKeyInput)
+        val apiStatus = label(if (SecureKeyStore.read(this).isNullOrBlank()) "API-ключ не добавлен" else "API-ключ сохранён на устройстве")
+        root.addView(apiStatus)
+        root.addView(Button(this).apply {
+            text = "Сохранить DeepSeek API-ключ"
+            setOnClickListener {
+                val key = apiKeyInput.text?.toString()?.trim().orEmpty()
+                if (key.length < 12) {
+                    apiStatus.text = "Проверь API-ключ: значение слишком короткое"
+                } else {
+                    SecureKeyStore.save(this@MainActivity, key)
+                    apiKeyInput.setText("")
+                    apiStatus.text = "API-ключ зашифрованно сохранён на устройстве"
+                }
+            }
+        })
+        root.addView(label("Модель: deepseek-flash с анализом изображения графика. Каждый запрос отправляется только после нажатия кнопки ПРОГНОЗИРОВАТЬ.", 12f))
         root.addView(Button(this).apply {
             text = "Разрешить плавающее окно"
             setOnClickListener {
