@@ -1,7 +1,7 @@
 name: Android debug APK
 on:
   push:
-    branches: [ main, ai-vision-learning, v5-development ]
+    branches: [ main, ai-vision-learning, v5-development, v5-candle-vision-fix ]
   workflow_dispatch:
 
 concurrency:
