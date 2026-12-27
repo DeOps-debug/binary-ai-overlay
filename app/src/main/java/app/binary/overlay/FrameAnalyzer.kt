@@ -7,8 +7,8 @@ import kotlin.math.min
 import kotlin.math.abs
 
 internal object FrameAnalyzer {
-    data class Candle(val color:Int,val high:Int,val low:Int,val open:Int,val close:Int,val body:Int)
-    data class Summary(val candles:Int,val direction:String,val confidence:Int,val rsi:Int,val trend:String,val reason:String)
+    data class Candle(val x:Int,val color:Int,val high:Int,val low:Int,val open:Int,val close:Int,val body:Int)
+    data class Summary(val candles:Int,val direction:String,val confidence:Int,val rsi:Int,val trend:String,val reason:String,val candleData:String)
 
     fun summarize(context:Context,image:Image):Summary {
         val p=context.getSharedPreferences("binary_overlay",Context.MODE_PRIVATE)
@@ -47,13 +47,13 @@ internal object FrameAnalyzer {
                     for(yy in top..bottom) if(rows[yy]>=threshold){if(bt<0)bt=yy;be=yy}
                     if(bt>=0) {
                         val color=if(green>red)2 else 1
-                        cs.add(Candle(color,top,bottom,if(color==2)be else bt,if(color==2)bt else be,be-bt+1))
+                        cs.add(Candle((start+end)/2,color,top,bottom,if(color==2)be else bt,if(color==2)bt else be,be-bt+1))
                     }
                 }
             }
             x=end+1
         }
-        if(cs.size<8)return Summary(cs.size,"НЕТ ПРОГНОЗА",0,0,"—","Недостаточно распознанных свечей: минимум 8")
+        if(cs.size<8)return Summary(cs.size,"НЕТ ПРОГНОЗА",0,0,"—","Недостаточно распознанных свечей: минимум 8", "Недостаточно данных")
         val seq=cs.takeLast(30);val closes=seq.map{-it.close.toDouble()}
         val fast=ema(closes,5);val slow=ema(closes,13);val rv=rsi(closes)
         val up=seq.takeLast(5).count{it.color==2};val down=5-up;val last=seq.last();val prev=seq[seq.lastIndex-1]
@@ -66,9 +66,9 @@ internal object FrameAnalyzer {
         if(last.color==1 && prev.color==2 && last.body>prev.body)score-=2
         val dir=when{score>=3->"ВВЕРХ";score<=-3->"ВНИЗ";else->"НЕТ ПРОГНОЗА"}
         val conf=if(dir=="НЕТ ПРОГНОЗА")0 else (50+abs(score)*6).coerceAtMost(85)
-        return Summary(seq.size,dir,conf,rv,if(fast>slow)"вверх" else "вниз","балл $score • RSI $rv • EMA5/13 • последние свечи: зелёных $up, красных $down")
+        val candleData=seq.mapIndexed { index, candle -> "${index+1}: x=${candle.x}, color=${if(candle.color==2) "GREEN" else "RED"}, highY=${candle.high}, lowY=${candle.low}, openY=${candle.open}, closeY=${candle.close}, bodyPx=${candle.body}" }.joinToString("\\n")\n        return Summary(seq.size,dir,conf,rv,if(fast>slow)"вверх" else "вниз","балл $score • RSI $rv • EMA5/13 • последние свечи: зелёных $up, красных $down", candleData)
     }
     private fun ema(v:List<Double>,n:Int):Double {val a=2.0/(n+1);var e=v.first();for(i in 1 until v.size)e=v[i]*a+e*(1-a);return e}
     private fun rsi(v:List<Double>):Int {var g=0.0;var loss=0.0;for(i in max(1,v.size-14) until v.size){val z=v[i]-v[i-1];if(z>0)g+=z else loss-=z};if(loss==0.0)return 100;return (100-100/(1+g/loss)).toInt().coerceIn(0,100)}
-    private fun empty()=Summary(0,"НЕТ ПРОГНОЗА",0,0,"—","Нет данных изображения")
+    private fun empty()=Summary(0,"НЕТ ПРОГНОЗА",0,0,"—","Нет данных изображения","Нет данных изображения")
 }
