@@ -379,7 +379,8 @@ class CaptureService : Service() {
                 val trigger=result.optString("trigger","").trim()
                 val detectedPair=Regex("[A-Z]{3}/[A-Z]{3}").find(pairSeen.uppercase())?.value
                 val pairUnknown=detectedPair==null
-                val normalizedOcrPair=ocrPair?.uppercase()?.substringBefore(" OTC")\n                val pairMismatch=pairUnknown || (normalizedOcrPair!=null && detectedPair!=normalizedOcrPair)
+                val normalizedOcrPair=ocrPair?.uppercase()?.substringBefore(" OTC")
+                val pairMismatch=pairUnknown || (normalizedOcrPair!=null && detectedPair!=normalizedOcrPair)
                 val normalizedTf=tfSeen.lowercase().replace(" ","")
                 val knownFrames=listOf("5s","15s","30s","1m","5m","15m","30m","1h","4h")
                 val timeframeMismatch=knownFrames.contains(normalizedTf) && normalizedTf!=timeframe.lowercase()
