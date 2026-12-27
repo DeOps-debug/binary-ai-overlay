@@ -26,7 +26,7 @@ class OverlayService : Service() {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (intent?.action != CaptureService.ACTION_CAPTURE_STATUS) return
             val status = intent.getStringExtra(CaptureService.EXTRA_STATUS) ?: return
-            statusView?.text = "$status\nСигнал: не рассчитан"
+            statusView?.text = status
         }
     }
 
