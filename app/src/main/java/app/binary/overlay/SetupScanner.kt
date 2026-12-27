@@ -86,8 +86,20 @@ internal object SetupScanner {
             if(last.close>resistance) { patterns+="Пробой сопротивления"; score+=2 }
             else if(last.close<support) { patterns+="Пробой поддержки"; score-=2 }
         }
-        val closes=candles.map { it.close }; val fast=ema(closes.takeLast(8),5); val slow=ema(closes.takeLast(18),13)
+        val closes=candles.map { it.close }
+        val fast=ema(closes.takeLast(12),12); val slow=ema(closes.takeLast(26),26)
+        val rsiValue=rsi(closes,14)
+        val macdValue=ema(closes,12)-ema(closes,26)
+        val macdSignal=ema(closes.takeLast(9).mapIndexed { i, _ -> macdValue * (i+1) / 9.0 },9)
+        val bollinger=closes.takeLast(20)
+        val bbMean=bollinger.average()
+        val bbDeviation=if(bollinger.isEmpty()) 0.0 else kotlin.math.sqrt(bollinger.map { (it-bbMean)*(it-bbMean) }.average())
+        val bbPosition=if(bbDeviation==0.0) 0.0 else (last.close-bbMean)/(2.0*bbDeviation)
         val up=fast>slow; val down=fast<slow
+        if(rsiValue>=55.0 && macdValue>macdSignal) score++
+        if(rsiValue<=45.0 && macdValue<macdSignal) score--
+        if(rsiValue>=75.0) score--
+        if(rsiValue<=25.0) score++
         if(up) score++; if(down) score--
         if(last.bullish && up) score++; if(!last.bullish && down) score--
         val span=(candles.maxOf { it.high }-candles.minOf { it.low }).coerceAtLeast(1.0)
@@ -100,9 +112,23 @@ internal object SetupScanner {
         val candidate=direction!="WAIT" && (distinct.isNotEmpty() || strength>0.18)
         val confidence=if(candidate) (48+abs(score)*6).coerceIn(55,88) else (35+abs(score)*4).coerceAtMost(65)
         val summary="Локальный фильтр: "+(if(candidate) "КАНДИДАТ "+direction else "ПРОПУСК API")+" • балл "+score+" • "+regime+
+            " • RSI(14) "+String.format(java.util.Locale.US,"%.1f",rsiValue)+
+            " • MACD "+String.format(java.util.Locale.US,"%.2f",macdValue)+
+            " • Bollinger "+String.format(java.util.Locale.US,"%.2f",bbPosition)+
             (if(distinct.isNotEmpty()) " • фигуры: "+distinct.joinToString() else "")+
             (if(learned!=0) " • поправка обучения: "+learned else "")
         return Result(candidate,direction,score,confidence,distinct,regime,summary)
+    }
+    private fun rsi(values:List<Double>,period:Int):Double {
+        if(values.size<=period) return 50.0
+        var gains=0.0; var losses=0.0
+        for(i in values.size-period until values.size) {
+            val change=values[i]-values[i-1]
+            if(change>0) gains+=change else losses-=change
+        }
+        if(losses==0.0) return 100.0
+        val rs=(gains/period)/(losses/period)
+        return 100.0-(100.0/(1.0+rs))
     }
     private fun slope(values:List<Double>):Double {
         if(values.size<2) return 0.0
