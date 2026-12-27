@@ -19,6 +19,8 @@ internal object FrameAnalyzer {
         val rightmost: String,
         val wickHint: String,
         val rightmostSize: String,
+        val rightmostBody: String,
+        val rightmostWicks: String,
         val componentCount: Int,
         val sampledPixels: Int
     )
@@ -171,6 +173,16 @@ internal object FrameAnalyzer {
         } else {
             "${rightCandidate.maxX - rightCandidate.minX + 1}×${rightCandidate.maxY - rightCandidate.minY + 1}"
         }
+        val rightBody = if (rightCandidate == null) {
+            "—"
+        } else {
+            "${rightCandidate.coreBottom - rightCandidate.coreTop + 1} яч."
+        }
+        val rightWicks = if (rightCandidate == null) {
+            "—"
+        } else {
+            "В:${rightCandidate.coreTop - rightCandidate.minY} Н:${rightCandidate.maxY - rightCandidate.coreBottom}"
+        }
         return Summary(
             redPixels * 100 / sampled,
             greenPixels * 100 / sampled,
@@ -179,10 +191,12 @@ internal object FrameAnalyzer {
             rightLabel,
             wickLabel,
             rightSize,
+            rightBody,
+            rightWicks,
             components.size,
             sampled
         )
     }
 
-    private fun emptySummary() = Summary(0, 0, 0, 0, "не определена", "не обнаружена", "—", 0, 0)
+    private fun emptySummary() = Summary(0, 0, 0, 0, "не определена", "не обнаружена", "—", "—", "—", 0, 0)
 }
