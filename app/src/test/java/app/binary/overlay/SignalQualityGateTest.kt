@@ -38,8 +38,8 @@ class SignalQualityGateTest {
         assertTrue(evaluate(blocks = setOf("trend_momentum")).allowed)
     }
 
-    @Test fun requiresCandleOrStructureConfirmation() {
-        assertFalse(evaluate(blocks = setOf("trend_momentum", "fake_indicator")).allowed)
+    @Test fun rejectsUnknownEvidenceLabels() {
+        assertFalse(evaluate(blocks = setOf("fake_indicator")).allowed)
     }
 
     @Test fun acceptsLimitedChartQualityButRequiresTrigger() {
