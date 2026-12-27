@@ -41,10 +41,10 @@ internal object FourAgentDeepSeekEngine {
     fun analyze(
         apiKey: String, pair: String, timeframe: String, candleData: String,
         screenText: String, headerBase64: String, chartBase64: String,
-        newsFeedVerified: Boolean, newsEvents: List<String>, calendarBlocked: Boolean, volatilityAtrPercent: Double?
+        newsFeedVerified: Boolean, newsEvents: List<String>, calendarBlocked: Boolean, volatilityAtrPercent: Double?, otcMode: Boolean = pair.contains("OTC", ignoreCase = true)
     ): Result {
         val market = JSONObject()
-            .put("pair", pair).put("timeframe", timeframe)
+            .put("pair", pair).put("otc_mode", otcMode).put("timeframe", timeframe)
             .put("timestamp", Instant.now().toString()).put("screen_ocr", screenText)
             .put("candle_geometry_pixels_not_ohlc", candleData)
             .put("news_feed_verified", newsFeedVerified)
@@ -56,7 +56,7 @@ internal object FourAgentDeepSeekEngine {
             request(apiKey, a1Prompt, "Рынок: $market\nПроведи технический анализ.", headerBase64, chartBase64, 500)
         }
         val a2Future = CompletableFuture.supplyAsync {
-            request(apiKey, a2Prompt, "Проверь новостной фильтр и аномалии: $market", null, null, 260)
+            request(apiKey, if (otcMode) "Ты Агент 2 — фильтр качества OTC-графика. Экономический календарь и новости реального Forex для OTC не применяй и не требуй. Неизвестный ATR не блокирует сам по себе. Ищи только признаки аномального/рваного движения, резкие смены режима и недостаточность данных. Верни JSON: {\\"status\\":\\"CLEAR|BLOCK\\",\\"news_check\\":\\"NOT_APPLICABLE\\",\\"volatility\\":\\"NORMAL|HIGH|UNKNOWN\\",\\"reason\\":\\"...\\",\\"blocking_events\\":[]} " else a2Prompt, "Проверь фильтр рынка: $market", null, null, 260)
         }
         val a1 = a1Future.get(24, TimeUnit.SECONDS)
         val a2 = a2Future.get(24, TimeUnit.SECONDS)
@@ -66,7 +66,7 @@ internal object FourAgentDeepSeekEngine {
         val a4 = request(apiKey, a4Prompt, stage4.toString(), null, null, 650)
         val out = JSONObject(a4.toString())
 
-        val effectiveAgent2Status = if (!newsFeedVerified || calendarBlocked || volatilityAtrPercent == null) "BLOCK" else a2.optString("status", "BLOCK").uppercase()
+        val effectiveAgent2Status = if (otcMode) a2.optString("status", "CLEAR").uppercase() else if (!newsFeedVerified || calendarBlocked || volatilityAtrPercent == null) "BLOCK" else a2.optString("status", "BLOCK").uppercase()
         val skepticRisk = a3.optBoolean("material_risk", true)
         val signal = out.optString("signal", "SKIP").uppercase()
         val blockReason = FourAgentVerdictPolicy.blockReason(
@@ -92,7 +92,8 @@ internal object FourAgentDeepSeekEngine {
         val a3Log = "А3: risk=" + skepticRisk + " — " + a3.optString("conclusion", "нет вывода")
         val a4Log = "А4: " + out.optString("signal", "SKIP") + " — " + out.optString("reason", "нет вывода")
         out.put("agent2_status", effectiveAgent2Status)
-            .put("agent2_news_check", if (!newsFeedVerified) "UNKNOWN" else a2.optString("news_check", "UNKNOWN"))
+            .put("agent2_news_check", if (otcMode) "NOT_APPLICABLE" else if (!newsFeedVerified) "UNKNOWN" else a2.optString("news_check", "UNKNOWN"))
+            .put("news_status", if (otcMode && effectiveAgent2Status == "CLEAR") "CLEAR" else out.optString("news_status", "UNKNOWN"))
             .put("agent2_reason", a2.optString("reason", "Нет данных"))
             .put("agent3_material_risk", skepticRisk)
             .put("agent3_risks", a3.optJSONArray("risks") ?: JSONArray())
