@@ -25,20 +25,20 @@ class FourAgentVerdictPolicyTest {
 
     @Test fun agent2BlockAlwaysWins() {
         assertEquals("Агент 2: новостной/волатильностный фильтр заблокировал рынок", check(a2 = "BLOCK"))
-        assertEquals("Агент 2: новостной/волатильностный фильтр заблокировал рынок", check(a2 = "UNKNOWN"))
+        assertNull(check(a2 = "UNKNOWN"))
     }
 
     @Test fun skepticRiskAlwaysBlocks() {
-        assertEquals("Агент 3: найден существенный риск", check(risk = true))
+        assertEquals("Агент 3: обнаружен существенный риск высокого уровня", check(risk = true))
     }
 
     @Test fun directionMustMatchTechnicalAgent() {
-        assertEquals("Агенты не подтвердили единое направление", check(judge = "DOWN"))
+        assertEquals("Технический аналитик и судья не подтвердили единое направление", check(judge = "DOWN"))
     }
 
-    @Test fun rejectsPoorDataUnknownPairAndMissingTrigger() {
-        assertEquals("Агент 1: качество данных не GOOD", check(quality = "LIMITED"))
-        assertEquals("Валютная пара не подтверждена", check(pair = "UNKNOWN"))
+    @Test fun allowsLimitedDataButRejectsPoorDataUnknownPairAndMissingTrigger() {
+        assertEquals("Агент 1: изображение непригодно для анализа", check(quality = "POOR"))
+        assertEquals("Не задана корректная валютная пара", check(pair = "UNKNOWN"))
         assertEquals("Нет конкретного условия входа", check(trigger = ""))
     }
 }
