@@ -48,6 +48,7 @@ class CaptureService : Service() {
     private val stopped=AtomicBoolean(false)
     private var frameCount=0L
     @Volatile private var latestImageBase64:String?=null
+    @Volatile private var latestFullScreenBase64:String?=null
     @Volatile private var latestCandleData="Нет распознанных свечей"
     private val aiExecutor=Executors.newSingleThreadExecutor()
     private var forecastReceiverRegistered=false
@@ -101,6 +102,7 @@ class CaptureService : Service() {
                     val summary=FrameAnalyzer.summarize(this@CaptureService,image)
                     latestCandleData=summary.candleData
                     latestImageBase64=makeChartImage(image)
+                    latestFullScreenBase64=makeFullScreenImage(image)
                     val pair=getSharedPreferences("binary_overlay",MODE_PRIVATE).getString("selected_pair","EUR/USD")
                     val tf=getSharedPreferences("binary_overlay",MODE_PRIVATE).getString("selected_timeframe","1m")
                     publishStatus("График готов • $pair • $tf • обнаружено свечей: ${summary.candles} • нажми ПРОГНОЗИРОВАТЬ")
@@ -110,6 +112,32 @@ class CaptureService : Service() {
         },workerHandler)
         virtualDisplay=projection!!.createVirtualDisplay("BinaryAiOverlayCapture",width,height,metrics.densityDpi,
             DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,imageReader!!.surface,null,workerHandler)
+    }
+
+    private fun makeFullScreenImage(image:Image):String{
+        val plane=image.planes[0];val buffer=plane.buffer
+        val width=image.width;val height=image.height;val pixels=IntArray(width*height)
+        for(y in 0 until height)for(x in 0 until width){
+            val index=y*plane.rowStride+x*plane.pixelStride
+            if(index+2<buffer.limit()){
+                val red=buffer.get(index).toInt() and 255
+                val green=buffer.get(index+1).toInt() and 255
+                val blue=buffer.get(index+2).toInt() and 255
+                val alpha=if(plane.pixelStride>=4)buffer.get(index+3).toInt() and 255 else 255
+                pixels[y*width+x]=(alpha shl 24) or (red shl 16) or (green shl 8) or blue
+            }
+        }
+        var bitmap=Bitmap.createBitmap(pixels,width,height,Bitmap.Config.ARGB_8888)
+        val maxSide=1400
+        if(max(bitmap.width,bitmap.height)>maxSide){
+            val scale=maxSide.toFloat()/max(bitmap.width,bitmap.height)
+            val scaled=Bitmap.createScaledBitmap(bitmap,(bitmap.width*scale).toInt().coerceAtLeast(1),(bitmap.height*scale).toInt().coerceAtLeast(1),true)
+            bitmap.recycle();bitmap=scaled
+        }
+        val output=ByteArrayOutputStream()
+        bitmap.compress(Bitmap.CompressFormat.JPEG,82,output)
+        bitmap.recycle()
+        return Base64.encodeToString(output.toByteArray(),Base64.NO_WRAP)
     }
 
     private fun makeChartImage(image:Image):String{
@@ -150,7 +178,8 @@ class CaptureService : Service() {
         val key=SecureKeyStore.read(this)
         if(key.isNullOrBlank()){publishStatus("Не найден DeepSeek API-ключ. Добавь его в настройках.");return}
         val image=latestImageBase64
-        if(image.isNullOrBlank()){publishStatus("Пока нет снимка графика. Подожди несколько секунд после запуска захвата.");return}
+        val full=latestFullScreenBase64
+        if(image.isNullOrBlank() || full.isNullOrBlank()){publishStatus("Пока нет снимка графика. Подожди несколько секунд после запуска захвата.");return}
         val prefs=getSharedPreferences("binary_overlay",MODE_PRIVATE)
         val pair=prefs.getString("selected_pair","EUR/USD")?:"EUR/USD"
         val timeframe=prefs.getString("selected_timeframe","1m")?:"1m"
@@ -158,7 +187,7 @@ class CaptureService : Service() {
         aiExecutor.execute{
             try{
                 publishStatus("DeepSeek Vision анализирует $pair • $timeframe…")
-                val result=DeepSeekClient.forecast(key,pair,timeframe,candleData,image)
+                val result=DeepSeekClient.forecast(key,pair,timeframe,candleData,full,image)
                 val action=result.optString("action","WAIT").uppercase()
                 val label=when(action){"BUY"->"ПОКУПКА / ВВЕРХ";"SELL"->"ПРОДАЖА / ВНИЗ";else->"НЕТ СДЕЛКИ"}
                 val confidence=result.optInt("confidence",0).coerceIn(0,100)
