@@ -224,15 +224,13 @@ class CaptureService : Service() {
                 val calendarBlocked = false
                 val newsEvents = listOf("Экономический календарь не подключён. Не выдумывай события и не утверждай, что новостной фон чистый.")
                 publishStatus("OpenRouter: четыре агента анализируют изображение напрямую; локальные фильтры отключены.")
-                val volatilityAtrPercent = if (prefs.contains("volatility_atr_percent")) {
-                    prefs.getFloat("volatility_atr_percent", Float.NaN).takeIf { it.isFinite() }?.toDouble()
-                } else null
+                val volatilityAtrPercent: Double? = null
                 val result = FourAgentDeepSeekEngine.analyze(
                     apiKey = key,
                     model = model,
                     pair = pair,
                     timeframe = timeframe,
-                    candleData = enrichedCandleData,
+                    candleData = candleData,
                     screenText = latestScreenText,
                     headerBase64 = full,
                     chartBase64 = image,
