@@ -16,6 +16,9 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.widget.Button
+import android.widget.EditText
+import android.widget.ListView
+import android.widget.ArrayAdapter
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -23,7 +26,7 @@ import android.widget.TextView
 
 class OverlayService : Service() {
     companion object {
-        val PAIRS = listOf("EUR/USD","GBP/USD","USD/JPY","USD/CHF","AUD/USD","USD/CAD","NZD/USD","EUR/GBP","EUR/JPY","GBP/JPY","EUR/CHF","EUR/CAD","EUR/AUD","EUR/NZD","GBP/CHF","GBP/CAD","GBP/AUD","GBP/NZD","AUD/JPY","AUD/CAD","AUD/NZD","CAD/JPY","CHF/JPY","NZD/JPY","NZD/CAD","CAD/CHF","AUD/CHF","NZD/CHF")
+        val PAIRS = PairCatalog.PAIRS
         val FRAMES = listOf("5s","15s","30s","1m","5m","15m","30m","1h","4h")
         const val ACTION_FORECAST = "app.binary.overlay.FORECAST"
     }
@@ -38,6 +41,7 @@ class OverlayService : Service() {
     private var frameButton: Button? = null
     private var autoButton: Button? = null
     private var pairIndex = 0
+    private var pairAuto = true
     private var frameIndex = 3
     private var autoRunning = false
     private var lastStatusMessage = "Ожидание графика. Запусти захват экрана."
@@ -51,7 +55,7 @@ class OverlayService : Service() {
             val recognizedPair = Regex("[A-Z]{3}/[A-Z]{3}").find(message)?.value
             if (recognizedPair != null) {
                 val knownIndex = PAIRS.indexOf(recognizedPair)
-                if (knownIndex >= 0) pairIndex = knownIndex
+                if (knownIndex >= 0 && pairAuto) pairIndex = knownIndex
                 updateSelectors()
             }
             if (message.contains("Автопоиск остановлен", true) ||
@@ -97,6 +101,7 @@ class OverlayService : Service() {
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
         val prefs = getSharedPreferences("binary_overlay", MODE_PRIVATE)
         pairIndex = PAIRS.indexOf(prefs.getString("selected_pair", "EUR/USD")).coerceAtLeast(0)
+        pairAuto = prefs.getBoolean("pair_auto_detect", true)
         frameIndex = FRAMES.indexOf(prefs.getString("selected_timeframe", "1m")).coerceAtLeast(0)
 
         val root = LinearLayout(this).apply {
@@ -125,7 +130,7 @@ class OverlayService : Service() {
 
         signalView = TextView(this).apply {
             text = "ОЖИДАНИЕ СИГНАЛА"
-            textSize = 20f
+            textSize = 21f
             maxLines = 1
             setTypeface(null, android.graphics.Typeface.BOLD)
             setTextColor(0xFFFFD166.toInt())
@@ -135,7 +140,7 @@ class OverlayService : Service() {
         candidateView = TextView(this).apply {
             text = "Ожидание сценариев входа…"
             textSize = 12f
-            maxLines = 3
+            maxLines = 4
             setTextColor(0xFFB8C7D9.toInt())
             setPadding(2, 0, 2, 3)
         }
@@ -146,20 +151,18 @@ class OverlayService : Service() {
             textSize = 12f
             setTextColor(0xFFFFFFFF.toInt())
             backgroundTintList = ColorStateList.valueOf(0xFF34465E.toInt())
-            minHeight = dp(38)
+            minHeight = dp(44)
             setPadding(3, 0, 3, 0)
             setOnClickListener {
-                showSelectionDialog("Валютная пара", PAIRS, pairIndex) { selected ->
-                    pairIndex = selected; saveSelection(); updateSelectors()
-                }
+                showPairSelectionDialog()
             }
         }
-        selectors.addView(pairButton!!, LinearLayout.LayoutParams(0, dp(40), 1f).apply { marginEnd = 4 })
+        selectors.addView(pairButton!!, LinearLayout.LayoutParams(0, dp(46), 1f).apply { marginEnd = 4 })
         frameButton = Button(this).apply {
             textSize = 10f
             setTextColor(0xFFFFFFFF.toInt())
             backgroundTintList = ColorStateList.valueOf(0xFF34465E.toInt())
-            minHeight = 28
+            minHeight = dp(40)
             setPadding(3, 0, 3, 0)
             setOnClickListener {
                 showSelectionDialog("Таймфрейм", FRAMES, frameIndex) { selected ->
@@ -167,7 +170,7 @@ class OverlayService : Service() {
                 }
             }
         }
-        selectors.addView(frameButton!!, LinearLayout.LayoutParams(0, 30, 1f))
+        selectors.addView(frameButton!!, LinearLayout.LayoutParams(0, dp(44), 1f))
         root.addView(selectors)
 
         val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
@@ -202,11 +205,11 @@ class OverlayService : Service() {
             backgroundTintList = ColorStateList.valueOf(0xFF34465E.toInt())
             minHeight = 28
             setOnClickListener { showDetails() }
-        }, LinearLayout.LayoutParams(0, dp(42), 1f))
+        }, LinearLayout.LayoutParams(0, dp(44), 1f))
         root.addView(actions)
 
         params = WindowManager.LayoutParams(
-            dp(212),
+            dp(280),
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
@@ -256,7 +259,7 @@ class OverlayService : Service() {
     }
 
     private fun updateSelectors() {
-        pairButton?.text = PAIRS[pairIndex] + " ▾"
+        pairButton?.text = (if (pairAuto) "AUTO • " else "") + PAIRS[pairIndex] + " ▾"
         frameButton?.text = FRAMES[frameIndex] + " ▾"
     }
 
@@ -360,7 +363,46 @@ class OverlayService : Service() {
         getSharedPreferences("binary_overlay", MODE_PRIVATE).edit()
             .putString("selected_pair", PAIRS[pairIndex])
             .putString("selected_timeframe", FRAMES[frameIndex])
-            .putBoolean("pair_selection_manual", true).apply()
+            .putBoolean("pair_selection_manual", !pairAuto)
+            .putBoolean("pair_auto_detect", pairAuto).apply()
+    }
+
+    private fun showPairSelectionDialog() {
+        val choices = listOf("АВТОРАСПОЗНАВАНИЕ") + PAIRS
+        val input = EditText(this).apply {
+            hint = "Поиск пары, например EUR/USD"
+            singleLine = true
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+        }
+        val list = ListView(this)
+        val adapter = ArrayAdapter(this, android.R.layout.simple_list_item_1, choices)
+        list.adapter = adapter
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(input, LinearLayout.LayoutParams(-1, dp(48)))
+            addView(list, LinearLayout.LayoutParams(-1, dp(330)))
+        }
+        val dialog = AlertDialog.Builder(this).setTitle("Валютная пара")
+            .setView(container).setNegativeButton("ЗАКРЫТЬ", null).create()
+        input.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { adapter.filter.filter(s) }
+            override fun afterTextChanged(s: android.text.Editable?) {}
+        })
+        list.setOnItemClickListener { _, _, position, _ ->
+            val selected = adapter.getItem(position).orEmpty()
+            if (selected == "АВТОРАСПОЗНАВАНИЕ") {
+                pairAuto = true
+            } else {
+                pairIndex = PAIRS.indexOf(selected).coerceAtLeast(0)
+                pairAuto = false
+            }
+            saveSelection()
+            updateSelectors()
+            dialog.dismiss()
+        }
+        dialog.window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
+        dialog.show()
     }
 
     private inner class DragTouchListener : View.OnTouchListener {
