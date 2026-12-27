@@ -37,11 +37,12 @@ class OverlayService : Service() {
             if (intent?.action != CaptureService.ACTION_CAPTURE_STATUS) return
             val message = intent.getStringExtra(CaptureService.EXTRA_STATUS) ?: return
             val firstLine = message.substringBefore("\n")
-            if (firstLine.contains("ВВЕРХ") || firstLine.contains("ВНИЗ") || firstLine.contains("НЕТ СДЕЛКИ")) {
-                signalView?.text = firstLine
+            val signalLine = message.lineSequence().firstOrNull { it.contains("ВВЕРХ") || it.contains("ВНИЗ") || it.contains("НЕТ СДЕЛКИ") }
+            if (signalLine != null) {
+                signalView?.text = signalLine
                 signalView?.setTextColor(when {
-                    firstLine.contains("ВВЕРХ") -> 0xFF55E6A5.toInt()
-                    firstLine.contains("ВНИЗ") -> 0xFFFF7777.toInt()
+                    signalLine.contains("ВВЕРХ") -> 0xFF55E6A5.toInt()
+                    signalLine.contains("ВНИЗ") -> 0xFFFF7777.toInt()
                     else -> 0xFFFFD166.toInt()
                 })
                 statusView?.text = message.substringAfter("\n", "")
