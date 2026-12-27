@@ -17,7 +17,10 @@ internal object FrameAnalyzer {
         val redCandidates: Int,
         val greenCandidates: Int,
         val rightmost: String,
-        val wickHint: String
+        val wickHint: String,
+        val rightmostSize: String,
+        val componentCount: Int,
+        val sampledPixels: Int
     )
 
     private data class Component(
@@ -163,15 +166,23 @@ internal object FrameAnalyzer {
                 else -> "не видна"
             }
         }
+        val rightSize = if (rightCandidate == null) {
+            "—"
+        } else {
+            "${rightCandidate.maxX - rightCandidate.minX + 1}×${rightCandidate.maxY - rightCandidate.minY + 1}"
+        }
         return Summary(
             redPixels * 100 / sampled,
             greenPixels * 100 / sampled,
             red.size,
             green.size,
             rightLabel,
-            wickLabel
+            wickLabel,
+            rightSize,
+            components.size,
+            sampled
         )
     }
 
-    private fun emptySummary() = Summary(0, 0, 0, 0, "не определена", "не обнаружена")
+    private fun emptySummary() = Summary(0, 0, 0, 0, "не определена", "не обнаружена", "—", 0, 0)
 }
