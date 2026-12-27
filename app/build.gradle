@@ -11,8 +11,8 @@ android {
         applicationId 'app.binary.overlay'
         minSdk 26
         targetSdk 35
-        versionCode 50004
-        versionName '5.0.4-otc'
+        versionCode 50005
+        versionName '5.0.5-patterns'
     }
 
     signingConfigs {
