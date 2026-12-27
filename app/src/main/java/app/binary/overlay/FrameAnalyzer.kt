@@ -19,15 +19,19 @@ internal object FrameAnalyzer {
         val t=(image.height*(if(region=="custom")p.getFloat("region_top",d[2]) else d[2])).toInt().coerceIn(0,image.height-1)
         val b=(image.height*(if(region=="custom")p.getFloat("region_bottom",d[3]) else d[3])).toInt().coerceIn(t+1,image.height)
         val plane=image.planes.firstOrNull() ?: return empty()
-        val buf=plane.buffer; val sx=max(2,(r-l)/260); val sy=max(2,(b-t)/180)
+        val buf=plane.buffer
+        // Previous 2-4 px horizontal sampling skipped thin candle bodies/wicks on phone screens.
+        // Keep horizontal sampling dense and use HSV so teal bullish candles are not discarded.
+        val sx=max(1,(r-l)/480); val sy=max(1,(b-t)/360)
         val w=((r-l+sx-1)/sx).coerceAtLeast(1); val h=((b-t+sy-1)/sy).coerceAtLeast(1)
         val px=Array(w){IntArray(h)}
         for(x in 0 until w) for(y in 0 until h) {
             val i=(t+y*sy)*plane.rowStride+(l+x*sx)*plane.pixelStride
             if(i<0 || i+2>=buf.limit()) continue
-            val rr=buf.get(i).toInt() and 255; val gg=buf.get(i+1).toInt() and 255; val bb=buf.get(i+2).toInt() and 255
-            if(max(rr,max(gg,bb))-min(rr,min(gg,bb))>48 && max(rr,max(gg,bb))>85)
-                px[x][y]=when {rr>gg*1.2 && rr>bb*1.15->1;gg>rr*1.15 && gg>bb*1.1->2;else->0}
+            val rr=buf.get(i).toInt() and 255
+            val gg=buf.get(i+1).toInt() and 255
+            val bb=buf.get(i+2).toInt() and 255
+            px[x][y]=CandleColorClassifier.classify(rr,gg,bb)
         }
         val cs=ArrayList<Candle>(); var x=0
         while(x<w) {
@@ -36,24 +40,26 @@ internal object FrameAnalyzer {
             val start=x; var end=x
             while(end+1<w && (0 until h).any{px[end+1][it]!=0}) end++
             val width=end-start+1
-            if(width in 2..18) {
+            if(width in 1..22) {
                 val rows=IntArray(h);var red=0;var green=0;var top=h;var bottom=-1
                 for(xx in start..end) for(yy in 0 until h) when(px[xx][yy]) {
                     1->{rows[yy]++;red++;top=min(top,yy);bottom=max(bottom,yy)}
                     2->{rows[yy]++;green++;top=min(top,yy);bottom=max(bottom,yy)}
                 }
-                if(red+green>=5 && bottom-top>=4 && (red==0 || green==0 || min(red,green)*4<red+green)) {
-                    val threshold=max(1,(width*.35).toInt());var bt=-1;var be=-1
+                val total=red+green
+                if(total>=3 && bottom-top>=3 && (red==0 || green==0 || min(red,green)*3<total)) {
+                    val threshold=max(1,(width*.30).toInt());var bt=-1;var be=-1
                     for(yy in top..bottom) if(rows[yy]>=threshold){if(bt<0)bt=yy;be=yy}
                     if(bt>=0) {
                         val color=if(green>red)2 else 1
-                        cs.add(Candle((start+end)/2,color,top,bottom,if(color==2)be else bt,if(color==2)bt else be,be-bt+1))
+                        cs.add(Candle((start+end)/2* sx,color,top*sy,bottom*sy,
+                            (if(color==2)be else bt)*sy,(if(color==2)bt else be)*sy,(be-bt+1)*sy))
                     }
                 }
             }
             x=end+1
         }
-        if(cs.size<8)return Summary(cs.size,"НЕТ ПРОГНОЗА",0,0,"—","Недостаточно распознанных свечей: минимум 8", "Недостаточно данных")
+        if(cs.size<8)return Summary(cs.size,"НЕТ ПРОГНОЗА",0,0,"—","Недостаточно распознанных свечей: ${cs.size}/8. Проверь область графика и цвета свечей.", "Недостаточно данных")
         val seq=cs.takeLast(30);val closes=seq.map{-it.close.toDouble()}
         val fast=ema(closes,5);val slow=ema(closes,13);val rv=rsi(closes)
         val up=seq.takeLast(5).count{it.color==2};val down=5-up;val last=seq.last();val prev=seq[seq.lastIndex-1]
