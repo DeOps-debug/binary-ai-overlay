@@ -263,7 +263,7 @@ class CaptureService : Service() {
         return Base64.encodeToString(output.toByteArray(),Base64.NO_WRAP)
     }
 
-    private fun scheduleNextAutoScan(){ if(autoSearchEnabled) autoHandler.postDelayed(autoRunnable,3000L) }
+    private fun scheduleNextAutoScan(){ if(autoSearchEnabled) autoHandler.postDelayed(autoRunnable,6000L) }
 
     private fun runForecast(force:Boolean=false){
         if(!forecastInProgress.compareAndSet(false,true)){ publishStatus("Анализ уже выполняется…"); return }
@@ -281,12 +281,11 @@ class CaptureService : Service() {
         val local=SetupScanner.scan(this,candleData)
         val fingerprint="$pair|$timeframe|${image.hashCode()}|${local.score}|${local.patterns.joinToString(",")}"
         if(autoSearchEnabled && !force) {
-            if(!local.candidate) {
-                publishStatus("УМНЫЙ ПОИСК • DeepSeek не вызываем\n"+local.summary+"\nСледующая локальная проверка через 3 секунды")
-                forecastInProgress.set(false); scheduleNextAutoScan(); return
-            }
+            // Локальный сканер — подсказка для модели, а не запрет на анализ.
+            // Раньше слабый локальный score полностью блокировал DeepSeek и скрывал
+            // визуально заметные сетапы, которые локальный алгоритм не распознаёт.
             if(fingerprint==lastAutoFingerprint) {
-                publishStatus("УМНЫЙ ПОИСК • изображение и сетап не изменились\nПовторный платный запрос пропущен\n"+local.summary)
+                publishStatus("АВТОПОИСК • кадр не изменился, повторный запрос пропущен\n"+local.summary+"\nСледующая проверка через 6 секунд")
                 forecastInProgress.set(false); scheduleNextAutoScan(); return
             }
             lastAutoFingerprint=fingerprint
@@ -339,7 +338,7 @@ class CaptureService : Service() {
                 val reasons=result.optJSONArray("reasons")?.let{arr->(0 until arr.length()).joinToString("; "){arr.optString(it)}}?:""
                 val invalid=result.optJSONArray("invalidations")?.let{arr->(0 until arr.length()).joinToString("; "){arr.optString(it)}}?:""
                 val candidateText=result.optJSONArray("candidates")?.let { arr ->
-                    (0 until min(arr.length(),3)).joinToString("\\n") { index ->
+                    (0 until min(arr.length(),3)).joinToString("\n") { index ->
                         val item=arr.optJSONObject(index) ?: JSONObject()
                         val direction=item.optString("direction","WAIT")
                         val chance=item.optInt("confidence",0).coerceIn(0,100)
@@ -351,9 +350,16 @@ class CaptureService : Service() {
                         "${index+1}. $direction • $chance% • триггер: $trigger • вход: $zone • срок: $horizon • $pattern • риск: $risk"
                     }
                 }.orEmpty().ifBlank { "Другие сценарии не подтверждены" }
-                publishStatus("$label • $pairSeen • $tfSeen\nУВЕРЕННОСТЬ МОДЕЛИ: $confidence% (не статистическая вероятность)\n$calibrationText\nВход: $entry • Экспирация: $expiry\n$setup\nСЦЕНАРИИ (до 3):\\n$candidateText\n$blockReason\nПричины: $reasons\nОтмена: $invalid\nКачество данных: $quality")
-                if(autoSearchEnabled && (action=="WAIT" || confidence<70 || quality=="POOR")){ publishStatus("АВТОПОИСК • подходящей точки пока нет\nСледующая проверка через 3 секунды\n$pairSeen • $tfSeen\nУверенность последней оценки: $confidence%") ; scheduleNextAutoScan() }
-                else if(autoSearchEnabled && (action=="BUY" || action=="SELL")){ autoSearchEnabled=false; autoHandler.removeCallbacks(autoRunnable); publishStatus("$label • ТОЧКА ВХОДА НАЙДЕНА • автопоиск остановлен\n$pairSeen • $tfSeen\nУВЕРЕННОСТЬ МОДЕЛИ: $confidence%\n$calibrationText\n$entry • $expiry\n$setup\nСЦЕНАРИИ (до 3):\n$candidateText\n$blockReason") }
+                val nextScanNote = if(autoSearchEnabled && (action=="WAIT" || confidence<70 || quality=="POOR"))
+                    "\\nАВТОПОИСК ПРОДОЛЖАЕТСЯ • следующая проверка через 6 секунд" else ""
+                publishStatus("$label • $pairSeen • $tfSeen\\nУВЕРЕННОСТЬ МОДЕЛИ: $confidence% (не статистическая вероятность)\\n$calibrationText\\nВход: $entry • Экспирация: $expiry\\n$setup\\nСЦЕНАРИИ (до 3):\\n$candidateText\\n$blockReason\\nПричины: $reasons\\nОтмена: $invalid\\nКачество данных: $quality$nextScanNote")
+                if(autoSearchEnabled && (action=="WAIT" || confidence<70 || quality=="POOR")) {
+                    scheduleNextAutoScan()
+                } else if(autoSearchEnabled && (action=="BUY" || action=="SELL")) {
+                    autoSearchEnabled=false
+                    autoHandler.removeCallbacks(autoRunnable)
+                    publishStatus("$label • ТОЧКА ВХОДА НАЙДЕНА • автопоиск остановлен\\n$pairSeen • $tfSeen\\nУВЕРЕННОСТЬ МОДЕЛИ: $confidence%\\n$calibrationText\\n$entry • $expiry\\n$setup\\nСЦЕНАРИИ (до 3):\\n$candidateText\\n$blockReason")
+                }
             }catch(e:Exception){
                 lastAutoFingerprint=null
                 val diagnostic = "ОШИБКА ПРОГНОЗА: " + (e.message ?: e.javaClass.simpleName)
