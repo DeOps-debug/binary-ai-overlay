@@ -101,7 +101,7 @@ class CaptureService : Service() {
         if(data==null||code==0){publishStatus("Нет разрешения на захват экрана");stopSelf();return START_NOT_STICKY}
         try{
             val manager=getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-            projection=manager.getMediaProjection(code,data);startFrameCapture();publishStatus("Захват запущен • выбери пару и ТФ, затем нажми ПРОГНОЗИРОВАТЬ")
+            projection=manager.getMediaProjection(code,data);startFrameCapture();autoSearchEnabled=true;publishStatus("Захват запущен • АВТОПОИСК ТОЧКИ ВХОДА ВКЛЮЧЁН • анализ каждые 20 секунд")
         }catch(e:Exception){publishStatus("Ошибка захвата: "+e.javaClass.simpleName);stopCapture();stopSelf()}
         return START_NOT_STICKY
     }
@@ -129,7 +129,8 @@ class CaptureService : Service() {
                     }
                     val pair=latestDetectedPair ?:getSharedPreferences("binary_overlay",MODE_PRIVATE).getString("selected_pair","EUR/USD")
                     val tf=getSharedPreferences("binary_overlay",MODE_PRIVATE).getString("selected_timeframe","1m")
-                    publishStatus("График готов • $pair • $tf • обнаружено свечей: ${summary.candles} • нажми ПРОГНОЗИРОВАТЬ")
+                    publishStatus("График готов • $pair • $tf • обнаружено свечей: ${summary.candles} • автопоиск активен")
+                    if(frameCount==1L && autoSearchEnabled) runForecast()
                 }
             }catch(e:Exception){publishStatus("Ошибка распознавания кадра: "+e.javaClass.simpleName)}
             finally{image.close()}
