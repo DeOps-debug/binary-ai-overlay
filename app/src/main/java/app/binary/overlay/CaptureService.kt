@@ -402,8 +402,9 @@ class CaptureService : Service() {
                 val warnings=buildList {
                     if(pairUnknown) add("НЕ УДАЛОСЬ НАДЁЖНО ПРОЧИТАТЬ ВАЛЮТНУЮ ПАРУ — сигнал заблокирован") else if(pairMismatch) add("ВНИМАНИЕ: на экране другая пара ($detectedPair)")
                     if(timeframeMismatch) add("ВНИМАНИЕ: на экране другой таймфрейм ($tfSeen)")
-                    if(agent2Status!="CLEAR" || newsStatus=="BLOCKED") add("АГЕНТ 2: новостной/волатильностный фильтр заблокировал вход")\n                    if(agent3Risk) add("АГЕНТ 3: скептик обнаружил существенный риск")
-                    else if(newsStatus!="CLEAR") add("НОВОСТНОЙ КАЛЕНДАРЬ НЕ ПОДКЛЮЧЁН — фундаментальный фильтр не пройден")
+                    if(agent2Status!="CLEAR" || newsStatus=="BLOCKED") add("АГЕНТ 2: новостной/волатильностный фильтр заблокировал вход")
+                    if(agent3Risk) add("АГЕНТ 3: скептик обнаружил существенный риск")
+                    if(newsStatus!="CLEAR" && agent2Status=="CLEAR") add("НОВОСТНОЙ КАЛЕНДАРЬ НЕ ПОДТВЕРЖДЁН")
                     if(confirmedBlocks.size<2) add("МЕНЬШЕ ДВУХ НЕЗАВИСИМЫХ БЛОКОВ ПОДТВЕРЖДЕНИЯ")
                     if(trigger.isBlank() || trigger.equals("нет",true)) add("НЕТ ЧЁТКОГО ТРИГГЕРА ВХОДА")
                     if(quality=="POOR") add("НИЗКОЕ КАЧЕСТВО ГРАФИКА — оценка может быть ненадёжной")
@@ -428,7 +429,7 @@ class CaptureService : Service() {
                 }.orEmpty().ifBlank { "Другие сценарии не подтверждены" }
                 val nextScanNote = if(autoSearchEnabled && (action=="WAIT" || confidence<70 || quality=="POOR"))
                     "\nАВТОПОИСК ПРОДОЛЖАЕТСЯ • следующая проверка через 4 секунды" else ""
-                publishStatus("$label • $pairSeen • $tfSeen\nФУНДАМЕНТ / ФОН: $fundamental • $marketPhase\nТЕХНИКА: $trendMomentum\nГЕОМЕТРИЯ И СВЕЧИ: $structureLevels • $candleAction\nПРАВИЛО ИЗ БАЗЫ: $ruleFromKnowledge\nУВЕРЕННОСТЬ МОДЕЛИ: $confidence% (не статистическая вероятность)\n$calibrationText\nТриггер: $trigger • Вход: $entry • Экспирация: $expiry\n$setup\nСЦЕНАРИИ (до 3):\n$candidateText\n$blockReason\nПричины: $reasons\nОтмена: $invalid\nКачество данных: $quality$nextScanNote")
+                publishStatus("$label • $pairSeen • $tfSeen\nФУНДАМЕНТ / ФОН: $fundamental • $marketPhase\nТЕХНИКА: $trendMomentum\nГЕОМЕТРИЯ И СВЕЧИ: $structureLevels • $candleAction\nПРАВИЛО ИЗ БАЗЫ: $ruleFromKnowledge\nСПОР 4 АГЕНТОВ: $agentsLog\nУВЕРЕННОСТЬ МОДЕЛИ: $confidence% (не статистическая вероятность)\n$calibrationText\nТриггер: $trigger • Вход: $entry • Экспирация: $expiry\n$setup\nСЦЕНАРИИ (до 3):\n$candidateText\n$blockReason\nПричины: $reasons\nОтмена: $invalid\nКачество данных: $quality$nextScanNote")
                 if(autoSearchEnabled && (action=="WAIT" || confidence<70 || quality=="POOR")) {
                     scheduleNextAutoScan()
                 } else if(autoSearchEnabled && (action=="BUY" || action=="SELL")) {
