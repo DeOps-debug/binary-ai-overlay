@@ -12,6 +12,7 @@ import android.widget.TextView
 
 class MainActivity : Activity() {
     private val captureRequest = 4102
+    private lateinit var regionLabel: TextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -27,8 +28,25 @@ class MainActivity : Activity() {
             setPadding(0, 12, 0, 12)
         }
         root.addView(label("BINARY AI OVERLAY", 25f))
-        root.addView(label("Бета 0.1 • Pocket Option • демо-тестирование"))
-        root.addView(label("Приложение пока не открывает сделки. Оно получает изображение экрана только после твоего разрешения и готовит основу для анализа графика."))
+        root.addView(label("Бета 0.2 • Pocket Option • демо-тестирование"))
+        root.addView(label("Приложение не открывает сделки. Захват экрана начинается только после разрешения Android."))
+        root.addView(label("ОБЛАСТЬ АНАЛИЗА ГРАФИКА", 16f))
+        regionLabel = label("")
+        root.addView(regionLabel)
+        fun regionButton(title: String, key: String) {
+            root.addView(Button(this).apply {
+                text = title
+                setOnClickListener {
+                    getSharedPreferences("binary_overlay", MODE_PRIVATE).edit()
+                        .putString("chart_region", key).apply()
+                    updateRegionLabel()
+                }
+            })
+        }
+        regionButton("Стандартная область", "standard")
+        regionButton("Верхняя часть экрана", "upper")
+        regionButton("Нижняя часть экрана", "lower")
+        root.addView(label("Это предварительная настройка прямоугольной зоны. Она не распознаёт свечи и не формирует торговые сигналы."))
         root.addView(Button(this).apply {
             text = "Разрешить плавающее окно"
             setOnClickListener {
@@ -54,6 +72,17 @@ class MainActivity : Activity() {
             }
         })
         setContentView(root)
+        updateRegionLabel()
+    }
+
+    private fun updateRegionLabel() {
+        val region = getSharedPreferences("binary_overlay", MODE_PRIVATE)
+            .getString("chart_region", "standard")
+        regionLabel.text = "Выбрано: " + when (region) {
+            "upper" -> "верхняя часть"
+            "lower" -> "нижняя часть"
+            else -> "стандартная центральная область"
+        }
     }
 
     private fun startOverlay() {
