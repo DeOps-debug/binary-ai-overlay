@@ -17,7 +17,7 @@ internal object FourAgentVerdictPolicy {
             (judgeSignal == "DOWN" && technicalDirection == "DOWN")
         if (!directionMatches) return "Агенты не подтвердили единое направление"
         if (dataQuality != "GOOD") return "Агент 1: качество данных не GOOD"
-        if (!pair.matches(Regex("[A-Z]{3}/[A-Z]{3}"))) return "Валютная пара не подтверждена"
+        if (!pair.matches(Regex("[A-Z]{3}/[A-Z]{3}(?: OTC)?"))) return "Валютная пара не подтверждена"
         if (trigger.isBlank() || trigger.equals("нет", true)) return "Нет конкретного условия входа"
         return null
     }
