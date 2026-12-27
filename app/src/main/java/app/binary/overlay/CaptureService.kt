@@ -65,14 +65,15 @@ class CaptureService : Service() {
     @Volatile private var autoSearchEnabled=false
     private val forecastInProgress=AtomicBoolean(false)
     private val autoHandler=Handler(android.os.Looper.getMainLooper())
-    private val autoRunnable=Runnable { if(autoSearchEnabled) runForecast() }
+    private val autoRunnable=Runnable { if(autoSearchEnabled) runForecast(false) }
+    @Volatile private var lastAutoFingerprint:String?=null
 
     private val forecastReceiver=object:BroadcastReceiver(){
         override fun onReceive(context:Context?,intent:Intent?){
             when(intent?.action){
-                ACTION_AUTO_START -> { autoSearchEnabled=true; autoHandler.removeCallbacks(autoRunnable); publishStatus("АВТОПОИСК ВКЛЮЧЁН • анализ каждые 3 секунды"); runForecast() }
+                ACTION_AUTO_START -> { autoSearchEnabled=true; lastAutoFingerprint=null; autoHandler.removeCallbacks(autoRunnable); publishStatus("АВТОПОИСК ВКЛЮЧЁН • локальный фильтр + DeepSeek"); runForecast(false) }
                 ACTION_AUTO_STOP -> { autoSearchEnabled=false; autoHandler.removeCallbacks(autoRunnable); publishStatus("Автопоиск остановлен") }
-                else -> runForecast()
+                else -> runForecast(true)
             }
         }
     }
@@ -171,15 +172,27 @@ class CaptureService : Service() {
 
     private fun extractCurrencyPair(raw:String):String? {
         val text=raw.uppercase(Locale.US)
-        val spaced=Regex("""\b(EUR|USD|GBP|JPY|CHF|AUD|CAD|NZD)\s*[/\- ]\s*(EUR|USD|GBP|JPY|CHF|AUD|CAD|NZD)\b""").find(text)
-        if(spaced!=null && spaced.groupValues[1]!=spaced.groupValues[2]) return "${spaced.groupValues[1]}/${spaced.groupValues[2]}"
-        val compact=Regex("""\b(EURUSD|GBPUSD|USDJPY|USDCHF|AUDUSD|USDCAD|NZDUSD|EURGBP|EURJPY|GBPJPY|EURCHF|EURAUD|GBPAUD|AUDJPY|AUDCAD|CADJPY|CHFJPY|NZDJPY|EURCAD|EURNZD|GBPCAD|GBPCHF|AUDNZD|NZDCAD|CADCHF|AUDCHF|NZDCHF)\b""").find(text)?.value ?: return null
-        return compact.substring(0,3)+"/"+compact.substring(3,6)
+            .replace("USO","USD").replace("US0","USD")
+            .replace("EIJR","EUR").replace("EUK","EUR")
+            .replace("G8P","GBP").replace("GB0","GBP")
+        for(pair in OverlayService.PAIRS) {
+            val parts=pair.split("/")
+            val expression=Regex("(?<![A-Z])"+parts[0]+"\\s*[/\\- ]?\\s*"+parts[1]+"(?![A-Z])")
+            if(expression.containsMatchIn(text)) return pair
+        }
+        val compact=text.replace(Regex("[^A-Z]"),"")
+        for(pair in OverlayService.PAIRS) {
+            val code=pair.replace("/","")
+            if(compact.contains(code)) return pair
+        }
+        return null
     }
 
+    // Send only the broker header for pair/TF verification instead of the entire private screen.
     private fun makeFullScreenImage(image:Image):String{
         val plane=image.planes[0];val buffer=plane.buffer
-        val width=image.width;val height=image.height;val pixels=IntArray(width*height)
+        val width=image.width;val height=(image.height*0.38f).toInt().coerceAtLeast(1)
+        val pixels=IntArray(width*height)
         for(y in 0 until height)for(x in 0 until width){
             val index=y*plane.rowStride+x*plane.pixelStride
             if(index+2<buffer.limit()){
@@ -191,14 +204,14 @@ class CaptureService : Service() {
             }
         }
         var bitmap=Bitmap.createBitmap(pixels,width,height,Bitmap.Config.ARGB_8888)
-        val maxSide=1400
+        val maxSide=900
         if(max(bitmap.width,bitmap.height)>maxSide){
             val scale=maxSide.toFloat()/max(bitmap.width,bitmap.height)
             val scaled=Bitmap.createScaledBitmap(bitmap,(bitmap.width*scale).toInt().coerceAtLeast(1),(bitmap.height*scale).toInt().coerceAtLeast(1),true)
             bitmap.recycle();bitmap=scaled
         }
         val output=ByteArrayOutputStream()
-        bitmap.compress(Bitmap.CompressFormat.JPEG,82,output)
+        bitmap.compress(Bitmap.CompressFormat.JPEG,72,output)
         bitmap.recycle()
         return Base64.encodeToString(output.toByteArray(),Base64.NO_WRAP)
     }
@@ -239,7 +252,7 @@ class CaptureService : Service() {
 
     private fun scheduleNextAutoScan(){ if(autoSearchEnabled) autoHandler.postDelayed(autoRunnable,3000L) }
 
-    private fun runForecast(){
+    private fun runForecast(force:Boolean=false){
         if(!forecastInProgress.compareAndSet(false,true)){ publishStatus("Анализ уже выполняется…"); return }
         val key=SecureKeyStore.read(this)
         if(key.isNullOrBlank()){forecastInProgress.set(false); autoSearchEnabled=false; publishStatus("Не найден DeepSeek API-ключ. Добавь его в настройках.");return}
@@ -252,10 +265,27 @@ class CaptureService : Service() {
         val pair=ocrPair ?: selectedPair
         val timeframe=prefs.getString("selected_timeframe","1m")?:"1m"
         val candleData=latestCandleData
+        val local=SetupScanner.scan(this,candleData)
+        val fingerprint="$pair|$timeframe|\${image.hashCode()}|\${local.score}|\${local.patterns.joinToString(",")}"
+        if(autoSearchEnabled && !force) {
+            if(!local.candidate) {
+                publishStatus("УМНЫЙ ПОИСК • DeepSeek не вызываем\\n"+local.summary+"\\nСледующая локальная проверка через 3 секунды")
+                forecastInProgress.set(false); scheduleNextAutoScan(); return
+            }
+            if(fingerprint==lastAutoFingerprint) {
+                publishStatus("УМНЫЙ ПОИСК • изображение и сетап не изменились\\nПовторный платный запрос пропущен\\n"+local.summary)
+                forecastInProgress.set(false); scheduleNextAutoScan(); return
+            }
+            lastAutoFingerprint=fingerprint
+        }
+        val enrichedCandleData=candleData+"\\n"+local.summary+"\\nЛокальные фигуры: "+local.patterns.joinToString()
+        getSharedPreferences("binary_overlay",MODE_PRIVATE).edit()
+            .putString("last_setup_patterns",local.patterns.joinToString("|").ifBlank { "Без названия" })
+            .putString("last_local_analysis",local.summary).apply()
         aiExecutor.execute{
             try{
                 publishStatus("DeepSeek Vision анализирует $pair • $timeframe…")
-                val result=DeepSeekClient.forecast(key,pair,timeframe,candleData,latestScreenText,full,image)
+                val result=DeepSeekClient.forecast(key,pair,timeframe,enrichedCandleData,latestScreenText,full,image)
                 val rawAction=result.optString("action","WAIT").trim().uppercase()
                 val requestedAction=when {
                     rawAction == "BUY" || rawAction.contains("CALL") || rawAction.contains("ВВЕРХ") || rawAction.contains("ПОКУП") -> "BUY"
@@ -280,6 +310,7 @@ class CaptureService : Service() {
                 val blocked=pairMismatch || timeframeMismatch
                 val action=if(blocked || requestedAction=="WAIT" || (autoSearchEnabled && (confidence<70 || quality=="POOR"))) "WAIT" else requestedAction
                 if(detectedPair!=null) getSharedPreferences("binary_overlay",MODE_PRIVATE).edit().putString("selected_pair",detectedPair).apply()
+                getSharedPreferences("binary_overlay",MODE_PRIVATE).edit().putString("last_signal_direction",action).putLong("last_signal_at",System.currentTimeMillis()).apply()
                 val label=when(action){"BUY"->"ПОКУПКА / ВВЕРХ";"SELL"->"ПРОДАЖА / ВНИЗ";else->"НЕТ СДЕЛКИ"}
                 val warnings=buildList {
                     if(pairUnknown) add("НЕ УДАЛОСЬ НАДЁЖНО ПРОЧИТАТЬ ВАЛЮТНУЮ ПАРУ — сигнал заблокирован") else if(pairMismatch) add("ВНИМАНИЕ: на экране другая пара ($detectedPair)")
@@ -295,6 +326,7 @@ class CaptureService : Service() {
                 if(autoSearchEnabled && (action=="WAIT" || confidence<70 || quality=="POOR")){ publishStatus("АВТОПОИСК • подходящей точки пока нет\nСледующая проверка через 3 секунды\n$pairSeen • $tfSeen\nУверенность последней оценки: $confidence%") ; scheduleNextAutoScan() }
                 else if(autoSearchEnabled && (action=="BUY" || action=="SELL")){ autoSearchEnabled=false; autoHandler.removeCallbacks(autoRunnable); publishStatus("$label • ТОЧКА ВХОДА НАЙДЕНА • автопоиск остановлен\n$pairSeen • $tfSeen\nУВЕРЕННОСТЬ МОДЕЛИ: $confidence%\n$entry • $expiry\n$setup\n$blockReason") }
             }catch(e:Exception){
+                lastAutoFingerprint=null
                 val diagnostic = "ОШИБКА ПРОГНОЗА: " + (e.message ?: e.javaClass.simpleName)
                 getSharedPreferences("binary_overlay", MODE_PRIVATE).edit()
                     .putString("api_diagnostic", diagnostic)
