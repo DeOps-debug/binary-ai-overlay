@@ -188,7 +188,12 @@ class CaptureService : Service() {
             try{
                 publishStatus("DeepSeek Vision анализирует $pair • $timeframe…")
                 val result=DeepSeekClient.forecast(key,pair,timeframe,candleData,full,image)
-                val requestedAction=result.optString("action","WAIT").uppercase()
+                val rawAction=result.optString("action","WAIT").trim().uppercase()
+                val requestedAction=when {
+                    rawAction == "BUY" || rawAction.contains("CALL") || rawAction.contains("ВВЕРХ") || rawAction.contains("ПОКУП") -> "BUY"
+                    rawAction == "SELL" || rawAction.contains("PUT") || rawAction.contains("ВНИЗ") || rawAction.contains("ПРОДАЖ") -> "SELL"
+                    else -> "WAIT"
+                }
                 val confidence=result.optInt("confidence",0).coerceIn(0,100)
                 val setup=result.optString("setup","Сетап не описан")
                 val entry=result.optString("entry_zone","не определена")
