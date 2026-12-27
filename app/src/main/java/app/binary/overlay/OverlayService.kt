@@ -30,6 +30,7 @@ class OverlayService : Service() {
     private var panel: View? = null
     private lateinit var params: WindowManager.LayoutParams
     private var signalView: TextView? = null
+    private var candidateView: TextView? = null
     private var pairButton: Button? = null
     private var frameButton: Button? = null
     private var autoButton: Button? = null
@@ -59,6 +60,16 @@ class OverlayService : Service() {
                 it.contains("ВВЕРХ") || it.contains("ВНИЗ") || it.contains("НЕТ СДЕЛКИ") ||
                     it.contains("ПОКУПКА") || it.contains("ПРОДАЖА")
             }
+            val scenarioHeader = "СЦЕНАРИИ (до 3):"
+            val scenarioIndex = message.indexOf(scenarioHeader)
+            val scenarioPreview = if (scenarioIndex >= 0) {
+                message.substring(scenarioIndex + scenarioHeader.length)
+                    .lineSequence().map { it.trim() }.filter { it.isNotBlank() }
+                    .take(2).joinToString("\n")
+            } else ""
+            candidateView?.text = scenarioPreview.ifBlank {
+                if (message.contains("НЕТ СДЕЛКИ")) "Точки входа пока не подтверждены" else "Ожидание сценариев входа…"
+            }
             if (signalLine != null) {
                 signalView?.text = signalLine
                 signalView?.setTextColor(when {
@@ -85,13 +96,13 @@ class OverlayService : Service() {
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(10, 7, 10, 7)
+            setPadding(7, 4, 7, 4)
             setBackgroundColor(0xF018263A.toInt())
         }
         val headerRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         val header = TextView(this).apply {
             text = "BINARY AI  •  DEMO  ⠿"
-            textSize = 12f
+            textSize = 10f
             setTextColor(0xFF72E0B2.toInt())
             setPadding(2, 2, 8, 5)
             setOnTouchListener(DragTouchListener())
@@ -108,18 +119,26 @@ class OverlayService : Service() {
 
         signalView = TextView(this).apply {
             text = "ОЖИДАНИЕ СИГНАЛА"
-            textSize = 17f
+            textSize = 14f
             maxLines = 1
             setTypeface(null, android.graphics.Typeface.BOLD)
             setTextColor(0xFFFFD166.toInt())
             setPadding(2, 3, 2, 5)
         }
         root.addView(signalView)
+        candidateView = TextView(this).apply {
+            text = "Ожидание сценариев входа…"
+            textSize = 10f
+            maxLines = 2
+            setTextColor(0xFFB8C7D9.toInt())
+            setPadding(2, 0, 2, 3)
+        }
+        root.addView(candidateView)
 
         val selectors = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         pairButton = Button(this).apply {
             textSize = 11f
-            minHeight = 38
+            minHeight = 30
             setPadding(3, 0, 3, 0)
             setOnClickListener {
                 showSelectionDialog("Валютная пара", PAIRS, pairIndex) { selected ->
@@ -127,7 +146,7 @@ class OverlayService : Service() {
                 }
             }
         }
-        selectors.addView(pairButton!!, LinearLayout.LayoutParams(0, 40, 1f).apply { marginEnd = 4 })
+        selectors.addView(pairButton!!, LinearLayout.LayoutParams(0, 32, 1f).apply { marginEnd = 4 })
         frameButton = Button(this).apply {
             textSize = 11f
             minHeight = 38
@@ -144,7 +163,7 @@ class OverlayService : Service() {
         val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         autoButton = Button(this).apply {
             textSize = 11f
-            minHeight = 40
+            minHeight = 32
             setOnClickListener {
                 if (autoRunning) {
                     autoRunning = false
@@ -173,7 +192,7 @@ class OverlayService : Service() {
         root.addView(actions)
 
         params = WindowManager.LayoutParams(
-            (resources.displayMetrics.density * 258).toInt(),
+            (resources.displayMetrics.density * 200).toInt(),
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
@@ -312,6 +331,7 @@ class OverlayService : Service() {
         panel?.let { wm.removeView(it) }
         panel = null
         signalView = null
+        candidateView = null
         autoButton = null
         super.onDestroy()
     }
