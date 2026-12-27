@@ -238,7 +238,7 @@ class CaptureService : Service() {
                 val reasons=result.optJSONArray("reasons")?.let{arr->(0 until arr.length()).joinToString("; "){arr.optString(it)}}?:""
                 val invalid=result.optJSONArray("invalidations")?.let{arr->(0 until arr.length()).joinToString("; "){arr.optString(it)}}?:""
                 publishStatus("$label • $pairSeen • $tfSeen\nУВЕРЕННОСТЬ МОДЕЛИ: $confidence% (не статистическая вероятность)\nВход: $entry • Экспирация: $expiry\n$setup\n$blockReason\nПричины: $reasons\nОтмена: $invalid\nКачество данных: $quality")
-                if(autoSearchEnabled && action=="WAIT"){ publishStatus("АВТОПОИСК • подходящей точки пока нет\nСледующая проверка через 20 секунд\n$pairSeen • $tfSeen\nУверенность последней оценки: $confidence%") ; scheduleNextAutoScan() }
+                if(autoSearchEnabled && (action=="WAIT" || confidence<70 || quality=="POOR")){ publishStatus("АВТОПОИСК • подходящей точки пока нет\nСледующая проверка через 20 секунд\n$pairSeen • $tfSeen\nУверенность последней оценки: $confidence%") ; scheduleNextAutoScan() }
                 else if(autoSearchEnabled && (action=="BUY" || action=="SELL")){ autoSearchEnabled=false; autoHandler.removeCallbacks(autoRunnable); publishStatus("ТОЧКА ВХОДА НАЙДЕНА • автопоиск остановлен\n$label • $pairSeen • $tfSeen\nУВЕРЕННОСТЬ МОДЕЛИ: $confidence%\n$entry • $expiry\n$setup\n$blockReason") }
             }catch(e:Exception){
                 val diagnostic = "ОШИБКА ПРОГНОЗА: " + (e.message ?: e.javaClass.simpleName)
