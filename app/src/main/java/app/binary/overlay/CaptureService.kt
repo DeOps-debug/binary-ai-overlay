@@ -119,9 +119,25 @@ class CaptureService : Service() {
             val image=reader.acquireLatestImage()?:return@setOnImageAvailableListener
             try{
                 frameCount++
-                if(frameCount==1L||frameCount%10L==0L){
+                if(frameCount==1L||frameCount%3L==0L){
                     val summary=FrameAnalyzer.summarize(this@CaptureService,image)
                     latestCandleData=summary.candleData
+                    // Мгновенный локальный разбор: не ждём сетевой ответ DeepSeek.
+                    val instantScan=SetupScanner.scan(this@CaptureService,summary.candleData)
+                    val instantDirection=when(instantScan.direction) {
+                        "BUY" -> "ВВЕРХ"
+                        "SELL" -> "ВНИЗ"
+                        else -> "НЕТ ПОДТВЕРЖДЁННОЙ ТОЧКИ"
+                    }
+                    val instantStatus=if(instantScan.candidate) {
+                        "ЛОКАЛЬНЫЙ КАНДИДАТ $instantDirection • ${instantScan.confidence}% (эвристика, не вероятность выигрыша)\\n${instantScan.summary}\\nDeepSeek проверяет сценарий…"
+                    } else {
+                        "ЛОКАЛЬНЫЙ СКАН • $instantDirection\\n${instantScan.summary}\\nОжидание подтверждения…"
+                    }
+                    publishStatus(instantStatus)
+                    getSharedPreferences("binary_overlay",MODE_PRIVATE).edit()
+                        .putString("last_instant_scan",instantStatus)
+                        .putLong("last_instant_scan_at",System.currentTimeMillis()).apply()
                     val learnedOutcome=OnlineOutcomeLearner.onFrame(this@CaptureService,summary.candleData)
                     val learningNotice=if(learnedOutcome!=null) {
                         if(learnedOutcome.success!=null) {
