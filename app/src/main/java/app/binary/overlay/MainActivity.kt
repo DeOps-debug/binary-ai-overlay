@@ -13,6 +13,8 @@ import android.text.InputType
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.SeekBar
+import android.widget.Spinner
+import android.widget.ArrayAdapter
 import android.widget.TextView
 
 class MainActivity : Activity() {
@@ -40,6 +42,37 @@ class MainActivity : Activity() {
         root.addView(label("BINARY AI OVERLAY", 25f))
         root.addView(label("Экспериментальный анализ свечей • только демо"))
         root.addView(label("Приложение не открывает сделки. Захват экрана — только после разрешения Android."))
+        root.addView(label("ВЫБОР ВАЛЮТНОЙ ПАРЫ", 17f))
+        val pairs = listOf(
+            "EUR/USD", "GBP/USD", "USD/JPY", "USD/CHF", "AUD/USD", "USD/CAD",
+            "NZD/USD", "EUR/GBP", "EUR/JPY", "GBP/JPY", "EUR/CHF", "AUD/JPY",
+            "EUR/AUD", "GBP/CHF", "CAD/JPY", "CHF/JPY", "AUD/CAD", "NZD/JPY"
+        )
+        val pairSpinner = Spinner(this)
+        pairSpinner.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, pairs)
+        root.addView(pairSpinner)
+        val savedPair = prefs.getString("selected_pair", "EUR/USD") ?: "EUR/USD"
+        pairSpinner.setSelection(pairs.indexOf(savedPair).takeIf { it >= 0 } ?: 0)
+        pairSpinner.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
+                prefs.edit().putString("selected_pair", pairs[position]).apply()
+            }
+            override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
+        }
+
+        root.addView(label("ТАЙМФРЕЙМ", 17f))
+        val timeframes = listOf("5s", "15s", "30s", "1m", "5m", "15m", "30m", "1h", "4h")
+        val timeframeSpinner = Spinner(this)
+        timeframeSpinner.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, timeframes)
+        val savedTimeframe = prefs.getString("selected_timeframe", "1m") ?: "1m"
+        timeframeSpinner.setSelection(timeframes.indexOf(savedTimeframe).takeIf { it >= 0 } ?: 3)
+        root.addView(timeframeSpinner)
+        timeframeSpinner.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
+                prefs.edit().putString("selected_timeframe", timeframes[position]).apply()
+            }
+            override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
+        }
         root.addView(label("ГРАНИЦЫ ОБЛАСТИ ГРАФИКА", 17f))
         root.addView(label("Настрой края зоны так, чтобы внутри оставался график, а кнопки и панели брокера были снаружи.", 13f))
         regionLabel = label("")
