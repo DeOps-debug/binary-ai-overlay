@@ -36,6 +36,8 @@ class CaptureService : Service() {
         const val EXTRA_RESULT_CODE="result_code"
         const val EXTRA_DATA="result_data"
         const val ACTION_CAPTURE_STATUS="app.binary.overlay.CAPTURE_STATUS"
+        const val ACTION_AUTO_START="app.binary.overlay.AUTO_START"
+        const val ACTION_AUTO_STOP="app.binary.overlay.AUTO_STOP"
         const val EXTRA_STATUS="status"
         private const val CHANNEL_ID="screen_capture"
         private const val NOTIFICATION_ID=7
@@ -52,9 +54,19 @@ class CaptureService : Service() {
     @Volatile private var latestCandleData="Нет распознанных свечей"
     private val aiExecutor=Executors.newSingleThreadExecutor()
     private var forecastReceiverRegistered=false
+    @Volatile private var autoSearchEnabled=false
+    private val forecastInProgress=AtomicBoolean(false)
+    private val autoHandler=Handler(android.os.Looper.getMainLooper())
+    private val autoRunnable=Runnable { if(autoSearchEnabled) runForecast() }
 
     private val forecastReceiver=object:BroadcastReceiver(){
-        override fun onReceive(context:Context?,intent:Intent?){ runForecast() }
+        override fun onReceive(context:Context?,intent:Intent?){
+            when(intent?.action){
+                ACTION_AUTO_START -> { autoSearchEnabled=true; autoHandler.removeCallbacks(autoRunnable); publishStatus("АВТОПОИСК ВКЛЮЧЁН • анализ каждые 20 секунд"); runForecast() }
+                ACTION_AUTO_STOP -> { autoSearchEnabled=false; autoHandler.removeCallbacks(autoRunnable); publishStatus("Автопоиск остановлен") }
+                else -> runForecast()
+            }
+        }
     }
     private val projectionCallback=object:MediaProjection.Callback(){
         override fun onStop(){stopCapture();stopSelf()}
@@ -62,7 +74,7 @@ class CaptureService : Service() {
 
     override fun onCreate(){
         super.onCreate()
-        val filter=IntentFilter(OverlayService.ACTION_FORECAST)
+        val filter=IntentFilter().apply { addAction(OverlayService.ACTION_FORECAST); addAction(ACTION_AUTO_START); addAction(ACTION_AUTO_STOP) }
         if(Build.VERSION.SDK_INT>=33)registerReceiver(forecastReceiver,filter,Context.RECEIVER_NOT_EXPORTED)
         else { @Suppress("DEPRECATION") registerReceiver(forecastReceiver,filter) }
         forecastReceiverRegistered=true
@@ -174,12 +186,15 @@ class CaptureService : Service() {
         return Base64.encodeToString(output.toByteArray(),Base64.NO_WRAP)
     }
 
+    private fun scheduleNextAutoScan(){ if(autoSearchEnabled) autoHandler.postDelayed(autoRunnable,20000L) }
+
     private fun runForecast(){
+        if(!forecastInProgress.compareAndSet(false,true)){ publishStatus("Анализ уже выполняется…"); return }
         val key=SecureKeyStore.read(this)
-        if(key.isNullOrBlank()){publishStatus("Не найден DeepSeek API-ключ. Добавь его в настройках.");return}
+        if(key.isNullOrBlank()){forecastInProgress.set(false); autoSearchEnabled=false; publishStatus("Не найден DeepSeek API-ключ. Добавь его в настройках.");return}
         val image=latestImageBase64
         val full=latestFullScreenBase64
-        if(image.isNullOrBlank() || full.isNullOrBlank()){publishStatus("Пока нет снимка графика. Подожди несколько секунд после запуска захвата.");return}
+        if(image.isNullOrBlank() || full.isNullOrBlank()){forecastInProgress.set(false); scheduleNextAutoScan(); publishStatus("Пока нет снимка графика. Подожди несколько секунд после запуска захвата.");return}
         val prefs=getSharedPreferences("binary_overlay",MODE_PRIVATE)
         val pair=prefs.getString("selected_pair","EUR/USD")?:"EUR/USD"
         val timeframe=prefs.getString("selected_timeframe","1m")?:"1m"
@@ -198,11 +213,12 @@ class CaptureService : Service() {
                 val setup=result.optString("setup","Сетап не описан")
                 val entry=result.optString("entry_zone","не определена")
                 val expiry=result.optString("expiry","не определено")
-                val pairSeen=result.optString("pair_seen",pair)
+                val pairSeen=result.optString("pair_seen","UNKNOWN").trim().uppercase()
                 val tfSeen=result.optString("timeframe_seen",timeframe)
                 val quality=result.optString("data_quality","LIMITED").uppercase()
                 val detectedPair=Regex("[A-Z]{3}/[A-Z]{3}").find(pairSeen.uppercase())?.value
-                val pairMismatch=detectedPair!=null && detectedPair!=pair.uppercase()
+                val pairUnknown=detectedPair==null
+                val pairMismatch=pairUnknown || detectedPair!=pair.uppercase()
                 val normalizedTf=tfSeen.lowercase().replace(" ","")
                 val knownFrames=listOf("5s","15s","30s","1m","5m","15m","30m","1h","4h")
                 val timeframeMismatch=knownFrames.contains(normalizedTf) && normalizedTf!=timeframe.lowercase()
@@ -212,7 +228,7 @@ class CaptureService : Service() {
                 val action=if(blocked) "WAIT" else requestedAction
                 val label=when(action){"BUY"->"ПОКУПКА / ВВЕРХ";"SELL"->"ПРОДАЖА / ВНИЗ";else->"НЕТ СДЕЛКИ"}
                 val warnings=buildList {
-                    if(pairMismatch) add("ВНИМАНИЕ: на экране другая пара ($detectedPair)")
+                    if(pairUnknown) add("НЕ УДАЛОСЬ НАДЁЖНО ПРОЧИТАТЬ ВАЛЮТНУЮ ПАРУ — сигнал заблокирован") else if(pairMismatch) add("ВНИМАНИЕ: на экране другая пара ($detectedPair)")
                     if(timeframeMismatch) add("ВНИМАНИЕ: на экране другой таймфрейм ($tfSeen)")
                     if(quality=="POOR") add("НИЗКОЕ КАЧЕСТВО ГРАФИКА — оценка может быть ненадёжной")
                     else if(quality=="LIMITED") add("ОГРАНИЧЕННОЕ КАЧЕСТВО ДАННЫХ")
@@ -222,13 +238,16 @@ class CaptureService : Service() {
                 val reasons=result.optJSONArray("reasons")?.let{arr->(0 until arr.length()).joinToString("; "){arr.optString(it)}}?:""
                 val invalid=result.optJSONArray("invalidations")?.let{arr->(0 until arr.length()).joinToString("; "){arr.optString(it)}}?:""
                 publishStatus("$label • $pairSeen • $tfSeen\nУВЕРЕННОСТЬ МОДЕЛИ: $confidence% (не статистическая вероятность)\nВход: $entry • Экспирация: $expiry\n$setup\n$blockReason\nПричины: $reasons\nОтмена: $invalid\nКачество данных: $quality")
+                if(autoSearchEnabled && action=="WAIT"){ publishStatus("АВТОПОИСК • подходящей точки пока нет\nСледующая проверка через 20 секунд\n$pairSeen • $tfSeen\nУверенность последней оценки: $confidence%") ; scheduleNextAutoScan() }
+                else if(autoSearchEnabled && (action=="BUY" || action=="SELL")){ autoSearchEnabled=false; autoHandler.removeCallbacks(autoRunnable); publishStatus("ТОЧКА ВХОДА НАЙДЕНА • автопоиск остановлен\n$label • $pairSeen • $tfSeen\nУВЕРЕННОСТЬ МОДЕЛИ: $confidence%\n$entry • $expiry\n$setup\n$blockReason") }
             }catch(e:Exception){
                 val diagnostic = "ОШИБКА ПРОГНОЗА: " + (e.message ?: e.javaClass.simpleName)
                 getSharedPreferences("binary_overlay", MODE_PRIVATE).edit()
                     .putString("api_diagnostic", diagnostic)
                     .apply()
                 publishStatus(diagnostic)
-            }
+                scheduleNextAutoScan()
+            } finally { forecastInProgress.set(false) }
         }
     }
 
@@ -248,6 +267,7 @@ class CaptureService : Service() {
     }
     override fun onDestroy(){
         if(forecastReceiverRegistered){unregisterReceiver(forecastReceiver);forecastReceiverRegistered=false}
+        autoSearchEnabled=false; autoHandler.removeCallbacks(autoRunnable)
         stopCapture();aiExecutor.shutdownNow();super.onDestroy()
     }
     override fun onBind(intent:Intent?):IBinder?=null
