@@ -21,7 +21,7 @@ internal object FourAgentDeepSeekEngine {
 """.trimIndent()
 
     private val a2Prompt = """
-Ты Агент 2 — фильтр новостей и аномалий. Проверь пару, время, переданные экономические события и численную волатильность. Важное событие высокой важности в ±15 минут — BLOCK. Рваный рынок/аномальная волатильность — BLOCK. Неподтверждённый календарь — BLOCK и news_check=UNKNOWN. Не выдумывай веб-проверку, новости или ATR. Если численной волатильности нет — UNKNOWN и BLOCK.
+Ты Агент 2 — фильтр новостей и аномалий. События календаря FMP переданы в UTC; учитывай только валюты base/quote указанной пары. High в интервале ±15 минут — BLOCK. Medium/Low сами по себе не блокируют. news_feed_verified=false или calendar_blocked_by_local_rule=true — BLOCK. Проверяй также численную волатильность: HIGH — BLOCK; UNKNOWN — пометь UNKNOWN и BLOCK, не выдумывай ATR. Не заявляй о веб-проверке сверх переданного списка.
 Верни только JSON: {"status":"CLEAR|BLOCK","news_check":"VERIFIED|UNKNOWN","volatility":"NORMAL|HIGH|UNKNOWN","reason":"...","blocking_events":["..."]}
 """.trimIndent()
 
@@ -41,13 +41,14 @@ internal object FourAgentDeepSeekEngine {
     fun analyze(
         apiKey: String, pair: String, timeframe: String, candleData: String,
         screenText: String, headerBase64: String, chartBase64: String,
-        newsFeedVerified: Boolean, newsEvents: List<String>, volatilityAtrPercent: Double?
+        newsFeedVerified: Boolean, newsEvents: List<String>, calendarBlocked: Boolean, volatilityAtrPercent: Double?
     ): Result {
         val market = JSONObject()
             .put("pair", pair).put("timeframe", timeframe)
             .put("timestamp", Instant.now().toString()).put("screen_ocr", screenText)
             .put("candle_geometry_pixels_not_ohlc", candleData)
             .put("news_feed_verified", newsFeedVerified)
+            .put("calendar_blocked_by_local_rule", calendarBlocked)
             .put("news_events", JSONArray(newsEvents))
             .put("volatility_atr_percent", volatilityAtrPercent ?: JSONObject.NULL)
             .put("max_volatility_atr_percent", 0.8)
@@ -65,7 +66,7 @@ internal object FourAgentDeepSeekEngine {
         val a4 = request(apiKey, a4Prompt, stage4.toString(), null, null, 650)
         val out = JSONObject(a4.toString())
 
-        val effectiveAgent2Status = if (!newsFeedVerified || volatilityAtrPercent == null) "BLOCK" else a2.optString("status", "BLOCK").uppercase()
+        val effectiveAgent2Status = if (!newsFeedVerified || calendarBlocked || volatilityAtrPercent == null) "BLOCK" else a2.optString("status", "BLOCK").uppercase()
         val skepticRisk = a3.optBoolean("material_risk", true)
         val signal = out.optString("signal", "SKIP").uppercase()
         val blockReason = FourAgentVerdictPolicy.blockReason(
