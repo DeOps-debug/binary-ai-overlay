@@ -97,6 +97,75 @@ class MainActivity : Activity() {
             }
         })
 
+        root.addView(label("ЭКОНОМИЧЕСКИЙ КАЛЕНДАРЬ • FMP", 18f))
+        root.addView(label("Календарь применяется только к обычному Forex. Для OTC новости реального рынка отключены: система анализирует свечи, структуру, импульс и аномалии графика без календарной блокировки.", 13f))
+        root.addView(label("Создай API-ключ FMP и вставь его ниже. Доступ к календарю может зависеть от тарифа FMP; бесплатный план не гарантирует доступ к этому endpoint. Перед оплатой проверь доступность на своём аккаунте.", 12f))
+        val calendarKeyInput = EditText(this).apply {
+            hint = "FMP API key"
+            setSingleLine(true)
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            setTextColor(0xFFFFFFFF.toInt())
+            setHintTextColor(0xFF9AA7B8.toInt())
+        }
+        root.addView(calendarKeyInput)
+        val calendarKeyStatus = label(
+            if (SecureCalendarKeyStore.read(this).isNullOrBlank()) "Ключ календаря не добавлен"
+            else "Ключ календаря сохранён в зашифрованном виде"
+        )
+        root.addView(calendarKeyStatus)
+        root.addView(Button(this).apply {
+            text = "Сохранить ключ экономического календаря"
+            setOnClickListener {
+                val key = calendarKeyInput.text?.toString()?.trim().orEmpty()
+                if (key.length < 8) {
+                    calendarKeyStatus.text = "Проверь FMP API-ключ"
+                } else {
+                    SecureCalendarKeyStore.save(this@MainActivity, key)
+                    calendarKeyInput.setText("")
+                    calendarKeyStatus.text = "FMP API-ключ зашифрованно сохранён"
+                }
+            }
+        })
+        root.addView(Button(this).apply {
+            text = "Получить API-ключ FMP"
+            setOnClickListener {
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://financialmodelingprep.com/developer/docs/stable/economics-calendar")))
+            }
+        })
+        val calendarDiagnostic = label("Проверка календаря ещё не выполнялась", 13f)
+        root.addView(calendarDiagnostic)
+        root.addView(Button(this).apply {
+            text = "Проверить экономический календарь"
+            setOnClickListener {
+                isEnabled = false
+                text = "Загружаем календарь…"
+                calendarDiagnostic.text = "Запрашиваем EUR/USD и проверяем расписание событий."
+                Thread {
+                    val snapshot = try {
+                        EconomicCalendarClient.loadForPair(this@MainActivity, "EUR/USD", forceRefresh = true)
+                    } catch (e: Exception) {
+                        null
+                    }
+                    runOnUiThread {
+                        calendarDiagnostic.text = if (snapshot == null) {
+                            "ОШИБКА: не удалось проверить календарь"
+                        } else if (!snapshot.verified) {
+                            snapshot.message
+                        } else {
+                            val blocked = snapshot.blockedEvent?.let { " • БЛОК: ${it.title}" } ?: " • опасных событий ±15 минут нет"
+                            "ПОДКЛЮЧЕНО • EUR/USD: ${snapshot.events.size} событий • ${snapshot.message}$blocked"
+                        }
+                        calendarKeyStatus.text = if (snapshot?.verified == true) {
+                            "FMP календарь доступен"
+                        } else {
+                            "Календарь не подтверждён — сигналы блокируются"
+                        }
+                        isEnabled = true
+                        text = "Проверить экономический календарь"
+                    }
+                }.start()
+            }
+        })
         val apiDiagnostic = label(
             prefs.getString("api_diagnostic", "Проверка API ещё не выполнялась") ?: "Проверка API ещё не выполнялась",
             13f
