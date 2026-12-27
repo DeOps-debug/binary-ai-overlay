@@ -21,6 +21,7 @@ internal object FrameAnalyzer {
         val rightmostSize: String,
         val rightmostBody: String,
         val rightmostWicks: String,
+        val rightmostFill: String,
         val componentCount: Int,
         val sampledPixels: Int
     )
@@ -32,7 +33,8 @@ internal object FrameAnalyzer {
         val minY: Int,
         val maxY: Int,
         val coreTop: Int,
-        val coreBottom: Int
+        val coreBottom: Int,
+        val area: Int
     )
 
     fun summarize(context: Context, image: Image): Summary {
@@ -145,7 +147,7 @@ internal object FrameAnalyzer {
                 }
             }
             if (coreTop < 0) continue
-            components.add(Component(color, minX, maxX, minY, maxY, coreTop, coreBottom))
+            components.add(Component(color, minX, maxX, minY, maxY, coreTop, coreBottom, area))
         }
 
         val red = components.filter { it.color == 1 }
@@ -183,6 +185,13 @@ internal object FrameAnalyzer {
         } else {
             "В:${rightCandidate.coreTop - rightCandidate.minY} Н:${rightCandidate.maxY - rightCandidate.coreBottom}"
         }
+        val rightFill = if (rightCandidate == null) {
+            "—"
+        } else {
+            val boxArea = (rightCandidate.maxX - rightCandidate.minX + 1) *
+                (rightCandidate.maxY - rightCandidate.minY + 1)
+            "${rightCandidate.area * 100 / boxArea}%"
+        }
         return Summary(
             redPixels * 100 / sampled,
             greenPixels * 100 / sampled,
@@ -193,10 +202,11 @@ internal object FrameAnalyzer {
             rightSize,
             rightBody,
             rightWicks,
+            rightFill,
             components.size,
             sampled
         )
     }
 
-    private fun emptySummary() = Summary(0, 0, 0, 0, "не определена", "не обнаружена", "—", "—", "—", 0, 0)
+    private fun emptySummary() = Summary(0, 0, 0, 0, "не определена", "не обнаружена", "—", "—", "—", "—", 0, 0)
 }
