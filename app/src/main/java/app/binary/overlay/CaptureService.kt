@@ -206,19 +206,22 @@ class CaptureService : Service() {
                 val normalizedTf=tfSeen.lowercase().replace(" ","")
                 val knownFrames=listOf("5s","15s","30s","1m","5m","15m","30m","1h","4h")
                 val timeframeMismatch=knownFrames.contains(normalizedTf) && normalizedTf!=timeframe.lowercase()
-                val blocked=pairMismatch || timeframeMismatch || quality=="POOR" || confidence<65
+                // Показываем направление и процент модели; пользователь сам решает, входить ли в сделку.
+                // Несовпадение пары/таймфрейма остаётся отдельным критическим предупреждением.
+                val blocked=pairMismatch || timeframeMismatch
                 val action=if(blocked) "WAIT" else requestedAction
                 val label=when(action){"BUY"->"ПОКУПКА / ВВЕРХ";"SELL"->"ПРОДАЖА / ВНИЗ";else->"НЕТ СДЕЛКИ"}
-                val blockReason=when {
-                    pairMismatch -> "БЛОК: на экране другая пара ($detectedPair)"
-                    timeframeMismatch -> "БЛОК: на экране другой таймфрейм ($tfSeen)"
-                    quality=="POOR" -> "БЛОК: DeepSeek оценил качество графика как низкое"
-                    confidence<65 -> "БЛОК: уверенности недостаточно для показа сигнала"
-                    else -> ""
-                }
+                val warnings=buildList {
+                    if(pairMismatch) add("ВНИМАНИЕ: на экране другая пара ($detectedPair)")
+                    if(timeframeMismatch) add("ВНИМАНИЕ: на экране другой таймфрейм ($tfSeen)")
+                    if(quality=="POOR") add("НИЗКОЕ КАЧЕСТВО ГРАФИКА — оценка может быть ненадёжной")
+                    else if(quality=="LIMITED") add("ОГРАНИЧЕННОЕ КАЧЕСТВО ДАННЫХ")
+                    if(confidence<65) add("НИЗКАЯ УВЕРЕННОСТЬ МОДЕЛИ — оцени риск самостоятельно")
+                }.joinToString("\\n")
+                val blockReason=warnings
                 val reasons=result.optJSONArray("reasons")?.let{arr->(0 until arr.length()).joinToString("; "){arr.optString(it)}}?:""
                 val invalid=result.optJSONArray("invalidations")?.let{arr->(0 until arr.length()).joinToString("; "){arr.optString(it)}}?:""
-                publishStatus("$label • $pairSeen • $tfSeen\nОценка сетапа: $confidence/100 (не статистическая вероятность)\nВход: $entry • Экспирация: $expiry\n$setup\n$blockReason\nПричины: $reasons\nОтмена: $invalid\nКачество данных: $quality")
+                publishStatus("$label • $pairSeen • $tfSeen\nУВЕРЕННОСТЬ МОДЕЛИ: $confidence% (не статистическая вероятность)\nВход: $entry • Экспирация: $expiry\n$setup\n$blockReason\nПричины: $reasons\nОтмена: $invalid\nКачество данных: $quality")
             }catch(e:Exception){
                 val diagnostic = "ОШИБКА ПРОГНОЗА: " + (e.message ?: e.javaClass.simpleName)
                 getSharedPreferences("binary_overlay", MODE_PRIVATE).edit()
