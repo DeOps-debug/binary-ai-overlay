@@ -100,7 +100,14 @@ internal object SetupScanner {
             (if(learned!=0) " • поправка обучения: "+learned else "")
         return Result(candidate,direction,score,confidence,distinct,regime,summary)
     }
-    private fun slope(values:List<Double>):Double {\n        if(values.size<2) return 0.0\n        val n=values.size.toDouble(); val meanX=(n-1.0)/2.0; val meanY=values.average()\n        var numerator=0.0; var denominator=0.0\n        values.forEachIndexed { i,y -> val dx=i-meanX; numerator+=dx*(y-meanY); denominator+=dx*dx }\n        return if(denominator==0.0) 0.0 else numerator/denominator\n    }\n    private fun ema(v:List<Double>,period:Int):Double {
+    private fun slope(values:List<Double>):Double {
+        if(values.size<2) return 0.0
+        val n=values.size.toDouble(); val meanX=(n-1.0)/2.0; val meanY=values.average()
+        var numerator=0.0; var denominator=0.0
+        values.forEachIndexed { i,y -> val dx=i-meanX; numerator+=dx*(y-meanY); denominator+=dx*dx }
+        return if(denominator==0.0) 0.0 else numerator/denominator
+    }
+    private fun ema(v:List<Double>,period:Int):Double {
         if(v.isEmpty()) return 0.0
         val alpha=2.0/(period+1.0); var value=v.first()
         for(i in 1 until v.size) value=v[i]*alpha+value*(1.0-alpha)
