@@ -7,7 +7,7 @@ import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
 
 /** Four remote OpenRouter agents share one evolving analysis context. */
-internal object FourAgentDeepSeekEngine {
+internal object FourAgentOpenRouterEngine {
 
     data class Result(val json: JSONObject, val agent1: JSONObject, val agent2: JSONObject, val agent3: JSONObject)
 
@@ -79,7 +79,6 @@ SKIP при явном BLOCK от Агента 2, HIGH material_risk от Аге
             val technicalLevel = a1.optString("levels", "").trim()
             out.put("entry_zone", figureEntry.ifBlank { technicalLevel.ifBlank { "После подтверждения триггера; точная цена на скриншоте не определена" } })
         }
-        if (out.optString("pair_seen", "UNKNOWN").equals("UNKNOWN", true)) out.put("pair_seen", pair)
         if (out.optString("timeframe_seen", "").isBlank()) out.put("timeframe_seen", timeframe)
 
         val evidenceBlocks = out.optJSONArray("confirmed_blocks") ?: JSONArray()
