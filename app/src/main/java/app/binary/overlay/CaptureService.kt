@@ -369,7 +369,8 @@ class CaptureService : Service() {
                 val pairSeen=result.optString("pair_seen","UNKNOWN").trim().uppercase()
                 val tfSeen=result.optString("timeframe_seen",timeframe)
                 val quality=result.optString("data_quality","LIMITED").uppercase()
-                val newsStatus=result.optString("news_status","UNKNOWN").uppercase()\n                val agent2Status=result.optString("agent2_status","BLOCK").uppercase()\n                val agent3Risk=result.optBoolean("agent3_material_risk",true)\n                val agentsLog=result.optString("agents_log","Лог агентов отсутствует")
+                val newsStatus=result.optString("news_status","UNKNOWN").uppercase()
+                val agent2Status=result.optString("agent2_status","BLOCK").uppercase()\n                val agent3Risk=result.optBoolean("agent3_material_risk",true)\n                val agentsLog=result.optString("agents_log","Лог агентов отсутствует")
                 val confirmedBlocks=result.optJSONArray("confirmed_blocks")?.let { arr ->
                     (0 until arr.length()).map { arr.optString(it).trim() }.filter { it.isNotBlank() }.toSet()
                 } ?: emptySet()
