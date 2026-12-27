@@ -42,6 +42,9 @@ class CaptureService : Service() {
     private var workerHandler: Handler? = null
     private val stopped = AtomicBoolean(false)
     private var frameCount = 0L
+    private var previousComponents: Int? = null
+    private var previousRedCandidates: Int? = null
+    private var previousGreenCandidates: Int? = null
 
     private val projectionCallback = object : MediaProjection.Callback() {
         override fun onStop() {
@@ -118,7 +121,18 @@ class CaptureService : Service() {
                 frameCount++
                 if (frameCount == 1L || frameCount % 30L == 0L) {
                     val visual = FrameAnalyzer.summarize(this@CaptureService, image)
-                    publishStatus("Кадр $frameCount • цвет R/G: ${visual.redPercent}%/${visual.greenPercent}% • кандидаты R/G: ${visual.redCandidates}/${visual.greenCandidates} • объектов: ${visual.componentCount} • крайний: ${visual.rightmost} ${visual.rightmostSize} • тело: ${visual.rightmostBody} • тени В/Н: ${visual.rightmostWicks} • заполнение: ${visual.rightmostFill} • тени: ${visual.wickHint} • выборка: ${visual.sampledPixels} • эксперимент, не сигнал")
+                    val temporal = if (previousComponents == null) {
+                        "первый замер"
+                    } else {
+                        val componentDelta = visual.componentCount - previousComponents!!
+                        val redDelta = visual.redCandidates - (previousRedCandidates ?: 0)
+                        val greenDelta = visual.greenCandidates - (previousGreenCandidates ?: 0)
+                        "изменение объектов: ${signed(componentDelta)} • R/G: ${signed(redDelta)}/${signed(greenDelta)}"
+                    }
+                    previousComponents = visual.componentCount
+                    previousRedCandidates = visual.redCandidates
+                    previousGreenCandidates = visual.greenCandidates
+                    publishStatus("Кадр $frameCount • цвет R/G: ${visual.redPercent}%/${visual.greenPercent}% • кандидаты R/G: ${visual.redCandidates}/${visual.greenCandidates} • объектов: ${visual.componentCount} • крайний: ${visual.rightmost} ${visual.rightmostSize} • тело: ${visual.rightmostBody} • тени В/Н: ${visual.rightmostWicks} • заполнение: ${visual.rightmostFill} • ${temporal} • тени: ${visual.wickHint} • выборка: ${visual.sampledPixels} • эксперимент, не сигнал")
                 }
                 // Only transient color statistics are calculated; screenshots are not saved.
             } finally {
@@ -137,6 +151,8 @@ class CaptureService : Service() {
             workerHandler
         )
     }
+
+    private fun signed(value: Int): String = if (value > 0) "+$value" else value.toString()
 
     private fun publishStatus(status: String) {
         sendBroadcast(Intent(ACTION_CAPTURE_STATUS).setPackage(packageName).putExtra(EXTRA_STATUS, status))
