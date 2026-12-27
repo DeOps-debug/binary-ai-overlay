@@ -188,18 +188,32 @@ class CaptureService : Service() {
             try{
                 publishStatus("DeepSeek Vision анализирует $pair • $timeframe…")
                 val result=DeepSeekClient.forecast(key,pair,timeframe,candleData,full,image)
-                val action=result.optString("action","WAIT").uppercase()
-                val label=when(action){"BUY"->"ПОКУПКА / ВВЕРХ";"SELL"->"ПРОДАЖА / ВНИЗ";else->"НЕТ СДЕЛКИ"}
+                val requestedAction=result.optString("action","WAIT").uppercase()
                 val confidence=result.optInt("confidence",0).coerceIn(0,100)
                 val setup=result.optString("setup","Сетап не описан")
                 val entry=result.optString("entry_zone","не определена")
                 val expiry=result.optString("expiry","не определено")
                 val pairSeen=result.optString("pair_seen",pair)
                 val tfSeen=result.optString("timeframe_seen",timeframe)
-                val quality=result.optString("data_quality","LIMITED")
+                val quality=result.optString("data_quality","LIMITED").uppercase()
+                val detectedPair=Regex("[A-Z]{3}/[A-Z]{3}").find(pairSeen.uppercase())?.value
+                val pairMismatch=detectedPair!=null && detectedPair!=pair.uppercase()
+                val normalizedTf=tfSeen.lowercase().replace(" ","")
+                val knownFrames=listOf("5s","15s","30s","1m","5m","15m","30m","1h","4h")
+                val timeframeMismatch=knownFrames.contains(normalizedTf) && normalizedTf!=timeframe.lowercase()
+                val blocked=pairMismatch || timeframeMismatch || quality=="POOR" || confidence<65
+                val action=if(blocked) "WAIT" else requestedAction
+                val label=when(action){"BUY"->"ПОКУПКА / ВВЕРХ";"SELL"->"ПРОДАЖА / ВНИЗ";else->"НЕТ СДЕЛКИ"}
+                val blockReason=when {
+                    pairMismatch -> "БЛОК: на экране другая пара ($detectedPair)"
+                    timeframeMismatch -> "БЛОК: на экране другой таймфрейм ($tfSeen)"
+                    quality=="POOR" -> "БЛОК: DeepSeek оценил качество графика как низкое"
+                    confidence<65 -> "БЛОК: уверенности недостаточно для показа сигнала"
+                    else -> ""
+                }
                 val reasons=result.optJSONArray("reasons")?.let{arr->(0 until arr.length()).joinToString("; "){arr.optString(it)}}?:""
                 val invalid=result.optJSONArray("invalidations")?.let{arr->(0 until arr.length()).joinToString("; "){arr.optString(it)}}?:""
-                publishStatus("$label • $pairSeen • $tfSeen\nОценка сетапа: $confidence/100 (не статистическая вероятность)\nВход: $entry • Экспирация: $expiry\n$setup\nПричины: $reasons\nОтмена: $invalid\nКачество данных: $quality")
+                publishStatus("$label • $pairSeen • $tfSeen\nОценка сетапа: $confidence/100 (не статистическая вероятность)\nВход: $entry • Экспирация: $expiry\n$setup\n$blockReason\nПричины: $reasons\nОтмена: $invalid\nКачество данных: $quality")
             }catch(e:Exception){publishStatus("Ошибка DeepSeek: ${e.message?:e.javaClass.simpleName}")}
         }
     }
