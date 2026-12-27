@@ -381,7 +381,7 @@ class OverlayService : Service() {
         val choices = listOf("АВТОРАСПОЗНАВАНИЕ") + PAIRS
         val input = EditText(this).apply {
             hint = "Поиск пары, например EUR/USD"
-            singleLine = true
+            setSingleLine(true)
             setPadding(dp(12), dp(8), dp(12), dp(8))
         }
         val list = ListView(this)
