@@ -178,7 +178,7 @@ class OverlayService : Service() {
             textSize = 10f
             setTextColor(0xFFFFFFFF.toInt())
             backgroundTintList = ColorStateList.valueOf(0xFF245A49.toInt())
-            minHeight = 28
+            minHeight = dp(42)
             setOnClickListener {
                 if (autoRunning) {
                     autoRunning = false
@@ -197,19 +197,29 @@ class OverlayService : Service() {
                 updateAutoButton()
             }
         }
-        actions.addView(autoButton!!, LinearLayout.LayoutParams(0, 30, 1f).apply { marginEnd = 4 })
+        actions.addView(autoButton!!, LinearLayout.LayoutParams(0, dp(44), 1f).apply { marginEnd = 3 })
+        actions.addView(Button(this).apply {
+            text = "СКАН"
+            textSize = 10f
+            setTextColor(0xFFFFFFFF.toInt())
+            backgroundTintList = ColorStateList.valueOf(0xFF34465E.toInt())
+            minHeight = dp(42)
+            setOnClickListener {
+                sendBroadcast(Intent(ACTION_FORECAST).setPackage(packageName))
+            }
+        }, LinearLayout.LayoutParams(0, dp(44), 0.72f).apply { marginEnd = 3 })
         actions.addView(Button(this).apply {
             text = "ДЕТАЛИ"
             textSize = 10f
             setTextColor(0xFFFFFFFF.toInt())
             backgroundTintList = ColorStateList.valueOf(0xFF34465E.toInt())
-            minHeight = 28
+            minHeight = dp(42)
             setOnClickListener { showDetails() }
-        }, LinearLayout.LayoutParams(0, dp(44), 1f))
+        }, LinearLayout.LayoutParams(0, dp(44), 0.72f))
         root.addView(actions)
 
         params = WindowManager.LayoutParams(
-            dp(280),
+            dp(244),
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
