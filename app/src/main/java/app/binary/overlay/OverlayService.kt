@@ -19,7 +19,7 @@ import android.widget.TextView
 
 class OverlayService : Service() {
     companion object {
-        val PAIRS = listOf("EUR/USD","GBP/USD","USD/JPY","USD/CHF","AUD/USD","USD/CAD","NZD/USD","EUR/GBP","EUR/JPY","GBP/JPY","EUR/CHF","EUR/CAD","EUR/AUD","EUR/NZD","GBP/CHF","GBP/CAD","GBP/AUD","AUD/JPY","AUD/CAD","AUD/NZD","CAD/JPY","CHF/JPY","NZD/JPY","NZD/CAD","CAD/CHF","AUD/CHF","NZD/CHF")
+        val PAIRS = listOf("EUR/USD","GBP/USD","USD/JPY","USD/CHF","AUD/USD","USD/CAD","NZD/USD","EUR/GBP","EUR/JPY","GBP/JPY","EUR/CHF","EUR/CAD","EUR/AUD","EUR/NZD","GBP/CHF","GBP/CAD","GBP/AUD","GBP/NZD","AUD/JPY","AUD/CAD","AUD/NZD","CAD/JPY","CHF/JPY","NZD/JPY","NZD/CAD","CAD/CHF","AUD/CHF","NZD/CHF")
         val FRAMES = listOf("5s","15s","30s","1m","5m","15m","30m","1h","4h")
         const val ACTION_FORECAST = "app.binary.overlay.FORECAST"
     }
