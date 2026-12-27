@@ -4,20 +4,51 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
+import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.graphics.PixelFormat
+import android.hardware.display.DisplayManager
+import android.hardware.display.VirtualDisplay
+import android.media.ImageReader
 import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
 import android.os.Build
+import android.os.Handler
+import android.os.HandlerThread
 import android.os.IBinder
+import android.util.DisplayMetrics
+import android.view.WindowManager
+import java.util.concurrent.atomic.AtomicBoolean
 
+/**
+ * Captures frames only after the user grants Android's MediaProjection consent.
+ * Frames are currently counted and discarded; no trading signal is generated.
+ */
 class CaptureService : Service() {
     companion object {
         const val EXTRA_RESULT_CODE = "result_code"
         const val EXTRA_DATA = "result_data"
+        const val ACTION_CAPTURE_STATUS = "app.binary.overlay.CAPTURE_STATUS"
+        const val EXTRA_STATUS = "status"
         private const val CHANNEL_ID = "screen_capture"
+        private const val NOTIFICATION_ID = 7
     }
+
     private var projection: MediaProjection? = null
+    private var virtualDisplay: VirtualDisplay? = null
+    private var imageReader: ImageReader? = null
+    private var worker: HandlerThread? = null
+    private var workerHandler: Handler? = null
+    private val stopped = AtomicBoolean(false)
+    private var frameCount = 0L
+
+    private val projectionCallback = object : MediaProjection.Callback() {
+        override fun onStop() {
+            stopCapture()
+            stopSelf()
+        }
+    }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         createChannel()
@@ -26,33 +57,118 @@ class CaptureService : Service() {
             .setContentText("Захват экрана активен по твоему разрешению")
             .setSmallIcon(android.R.drawable.ic_menu_view)
             .build()
+
         if (Build.VERSION.SDK_INT >= 29) {
-            startForeground(7, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
-        } else startForeground(7, notification)
+            startForeground(
+                NOTIFICATION_ID,
+                notification,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+            )
+        } else {
+            startForeground(NOTIFICATION_ID, notification)
+        }
+
+        if (projection != null) return START_NOT_STICKY
 
         val resultCode = intent?.getIntExtra(EXTRA_RESULT_CODE, 0) ?: 0
-        val data = intent?.getParcelableExtra<Intent>(EXTRA_DATA)
-        if (data != null) {
-            val manager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+        val data = if (Build.VERSION.SDK_INT >= 33) {
+            intent?.getParcelableExtra(EXTRA_DATA, Intent::class.java)
+        } else {
+            @Suppress("DEPRECATION")
+            intent?.getParcelableExtra(EXTRA_DATA)
+        }
+
+        if (data == null || resultCode == 0) {
+            publishStatus("Нет разрешения на захват экрана")
+            stopSelf()
+            return START_NOT_STICKY
+        }
+
+        try {
+            val manager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
             projection = manager.getMediaProjection(resultCode, data)
-            // Next milestone: ImageReader + chart frame extraction and on-device analysis.
+            startFrameCapture()
+            publishStatus("Захват запущен • ожидаем кадры")
+        } catch (error: Exception) {
+            publishStatus("Ошибка захвата: ${error.javaClass.simpleName}")
+            stopCapture()
+            stopSelf()
         }
         return START_NOT_STICKY
+    }
+
+    private fun startFrameCapture() {
+        val mediaProjection = projection ?: return
+        val metrics = DisplayMetrics()
+        @Suppress("DEPRECATION")
+        (getSystemService(Context.WINDOW_SERVICE) as WindowManager).defaultDisplay.getRealMetrics(metrics)
+
+        val width = metrics.widthPixels.coerceAtLeast(1)
+        val height = metrics.heightPixels.coerceAtLeast(1)
+        val density = metrics.densityDpi
+
+        worker = HandlerThread("BinaryFrameCapture").also { it.start() }
+        workerHandler = Handler(worker!!.looper)
+        imageReader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 2)
+
+        mediaProjection.registerCallback(projectionCallback, workerHandler)
+        imageReader?.setOnImageAvailableListener({ reader ->
+            val image = reader.acquireLatestImage() ?: return@setOnImageAvailableListener
+            try {
+                frameCount++
+                if (frameCount == 1L || frameCount % 30L == 0L) {
+                    publishStatus("Кадры экрана получены: $frameCount • анализ ещё не включён")
+                }
+                // Do not retain screenshots or inspect private screen content here.
+            } finally {
+                image.close()
+            }
+        }, workerHandler)
+
+        virtualDisplay = mediaProjection.createVirtualDisplay(
+            "BinaryAiOverlayCapture",
+            width,
+            height,
+            density,
+            DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
+            imageReader!!.surface,
+            null,
+            workerHandler
+        )
+    }
+
+    private fun publishStatus(status: String) {
+        sendBroadcast(Intent(ACTION_CAPTURE_STATUS).setPackage(packageName).putExtra(EXTRA_STATUS, status))
+    }
+
+    private fun stopCapture() {
+        if (!stopped.compareAndSet(false, true)) return
+        virtualDisplay?.release()
+        virtualDisplay = null
+        imageReader?.setOnImageAvailableListener(null, null)
+        imageReader?.close()
+        imageReader = null
+        projection?.unregisterCallback(projectionCallback)
+        projection?.stop()
+        projection = null
+        worker?.quitSafely()
+        worker = null
+        workerHandler = null
     }
 
     private fun createChannel() {
         if (Build.VERSION.SDK_INT >= 26) {
             val manager = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
-            manager.createNotificationChannel(NotificationChannel(
-                CHANNEL_ID, "Screen analysis", NotificationManager.IMPORTANCE_LOW
-            ))
+            manager.createNotificationChannel(
+                NotificationChannel(CHANNEL_ID, "Screen analysis", NotificationManager.IMPORTANCE_LOW)
+            )
         }
     }
 
     override fun onDestroy() {
-        projection?.stop()
-        projection = null
+        stopCapture()
         super.onDestroy()
     }
+
     override fun onBind(intent: Intent?): IBinder? = null
 }
