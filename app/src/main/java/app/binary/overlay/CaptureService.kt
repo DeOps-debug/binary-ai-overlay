@@ -151,7 +151,10 @@ class CaptureService : Service() {
                 pixels[y*width+x]=(alpha shl 24) or (red shl 16) or (green shl 8) or blue
             }
         }
-        var bitmap=Bitmap.createBitmap(pixels,width,height,Bitmap.Config.ARGB_8888)
+        val fullBitmap=Bitmap.createBitmap(pixels,width,height,Bitmap.Config.ARGB_8888)
+        val headerHeight=(height*0.38f).toInt().coerceAtLeast(1)
+        var bitmap=Bitmap.createBitmap(fullBitmap,0,0,width,headerHeight)
+        fullBitmap.recycle()
         if(max(bitmap.width,bitmap.height)>1800) {
             val scale=1800f/max(bitmap.width,bitmap.height)
             val scaled=Bitmap.createScaledBitmap(bitmap,(bitmap.width*scale).toInt().coerceAtLeast(1),(bitmap.height*scale).toInt().coerceAtLeast(1),true)
