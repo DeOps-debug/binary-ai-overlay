@@ -70,6 +70,8 @@ class OverlayService : Service() {
             } else ""
             if (scenarioIndex >= 0) {
                 candidateView?.text = scenarioPreview.ifBlank { "Другие сценарии не подтверждены" }
+            } else if (message.startsWith("ЛОКАЛЬНЫЙ КАНДИДАТ") || message.startsWith("ЛОКАЛЬНЫЙ СКАН")) {
+                candidateView?.text = message.lineSequence().drop(1).firstOrNull().orEmpty().ifBlank { "Локальный анализ графика" }
             }
             if (signalLine != null) {
                 signalView?.text = signalLine
