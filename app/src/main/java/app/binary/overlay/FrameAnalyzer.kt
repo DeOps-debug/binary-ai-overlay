@@ -120,13 +120,16 @@ internal object FrameAnalyzer {
                 maxY = maxOf(maxY, py)
                 rowCounts[py]++
                 area++
-                for (dy in -1..1) for (dx in -1..1) {
-                    if (dx == 0 && dy == 0) continue
-                    val nx = px + dx
-                    val ny = py + dy
-                    if (nx !in 0 until gridW || ny !in 0 until gridH) continue
-                    val ni = ny * gridW + nx
-                    if (!visited[ni] && mask[ni] == color) {
+                // Use 4-connectivity: diagonal-only touches should not merge
+                // separate candle bodies, grid fragments or neighboring chart marks.
+                val neighbors = intArrayOf(
+                    if (px > 0) p - 1 else -1,
+                    if (px + 1 < gridW) p + 1 else -1,
+                    if (py > 0) p - gridW else -1,
+                    if (py + 1 < gridH) p + gridW else -1
+                )
+                for (ni in neighbors) {
+                    if (ni >= 0 && !visited[ni] && mask[ni] == color) {
                         visited[ni] = true
                         queue.add(ni)
                     }
