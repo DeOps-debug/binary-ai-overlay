@@ -67,8 +67,8 @@ class OverlayService : Service() {
                     .lineSequence().map { it.trim() }.filter { it.isNotBlank() }
                     .take(2).joinToString("\n")
             } else ""
-            candidateView?.text = scenarioPreview.ifBlank {
-                if (message.contains("НЕТ СДЕЛКИ")) "Точки входа пока не подтверждены" else "Ожидание сценариев входа…"
+            if (scenarioIndex >= 0) {
+                candidateView?.text = scenarioPreview.ifBlank { "Другие сценарии не подтверждены" }
             }
             if (signalLine != null) {
                 signalView?.text = signalLine
@@ -80,7 +80,7 @@ class OverlayService : Service() {
             } else if (message.contains("ОШИБКА") || message.contains("не найден", true)) {
                 signalView?.text = "ПРОВЕРЬ АНАЛИЗ"
                 signalView?.setTextColor(0xFFFFD166.toInt())
-            } else {
+            } else if (!message.startsWith("График готов")) {
                 signalView?.text = if (autoRunning) "ПОИСК ТОЧКИ ВХОДА…" else "ОЖИДАНИЕ СИГНАЛА"
                 signalView?.setTextColor(0xFFFFFFFF.toInt())
             }
