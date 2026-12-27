@@ -7,7 +7,10 @@ import java.net.URL
 
 internal object DeepSeekClient {
     fun forecast(apiKey: String, pair: String, timeframe: String, candleData: String, fullScreenBase64: String, chartBase64: String): JSONObject {
-        val baseCurrency = pair.substringBefore("/")\n        val quoteCurrency = pair.substringAfter("/", "неизвестно")\n        val pairDirectionRule = "Для $pair рост котировки означает укрепление $baseCurrency относительно $quoteCurrency, падение — ослабление $baseCurrency относительно $quoteCurrency. Направление BUY/SELL относится к движению котировки именно пары $pair, а не к покупке отдельной валюты."\n        val system = """
+        val baseCurrency = pair.substringBefore("/")
+        val quoteCurrency = pair.substringAfter("/", "неизвестно")
+        val pairDirectionRule = "Для $pair рост котировки означает укрепление $baseCurrency относительно $quoteCurrency, падение — ослабление $baseCurrency относительно $quoteCurrency. Направление BUY/SELL относится к движению котировки именно пары $pair, а не к покупке отдельной валюты."
+        val system = """
 Ты — аналитический модуль BINARY AI OVERLAY. Анализируй только предоставленный снимок графика и рассчитанные приложением наблюдения.
 Выбранный пользователем инструмент: $pair; таймфрейм: $timeframe. Для этой пары оценивай свечные уровни относительно только её собственного графика; не переноси уровни и волатильность с других валютных пар. На полном снимке экрана попробуй прочитать отображаемые брокером пару и таймфрейм. Если они явно отличаются от выбранных, не анализируй сделку: верни WAIT и укажи фактически видимые значения в pair_seen/timeframe_seen. Если подписи не видны, используй выбранные пользователем значения.
 Правило конкретной пары: $pairDirectionRule\nЗадача: определить, есть ли сейчас качественная точка входа для бинарного опциона. BUY означает ожидание движения ВВЕРХ (CALL), SELL — движения ВНИЗ (PUT), WAIT — сделки нет.
