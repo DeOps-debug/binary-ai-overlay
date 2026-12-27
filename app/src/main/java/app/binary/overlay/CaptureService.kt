@@ -328,17 +328,16 @@ class CaptureService : Service() {
         aiExecutor.execute{
             try{
                 publishStatus("4 АГЕНТА DEEPSEEK АНАЛИЗИРУЮТ $pair • $timeframe…")
-                val calendarSnapshot = EconomicCalendarClient.loadForPair(this@CaptureService, pair)
-                val newsFeedVerified = calendarSnapshot.verified
-                val calendarBlocked = calendarSnapshot.blockedEvent != null
-                val newsEvents = buildList {
-                    addAll(calendarSnapshot.promptLines())
-                    calendarSnapshot.blockedEvent?.let {
-                        add("ЛОКАЛЬНАЯ БЛОКИРОВКА: HIGH событие ${it.currency} • ${it.title}")
-                    }
-                    if (!calendarSnapshot.verified) add("КАЛЕНДАРЬ НЕ ПОДТВЕРЖДЁН: ${calendarSnapshot.message}")
+                val otcMode = pair.contains("OTC", ignoreCase = true)
+                val calendarSnapshot = if (otcMode) null else EconomicCalendarClient.loadForPair(this@CaptureService, pair)
+                val newsFeedVerified = otcMode || calendarSnapshot?.verified == true
+                val calendarBlocked = !otcMode && calendarSnapshot?.blockedEvent != null
+                val newsEvents = if (otcMode) listOf("OTC-РЕЖИМ: новости реального Forex и экономический календарь не применяются") else buildList {
+                    calendarSnapshot?.let { addAll(it.promptLines()) }
+                    calendarSnapshot?.blockedEvent?.let { add("ЛОКАЛЬНАЯ БЛОКИРОВКА: HIGH событие ${it.currency} • ${it.title}") }
+                    if (calendarSnapshot?.verified != true) add("КАЛЕНДАРЬ НЕ ПОДТВЕРЖДЁН: ${calendarSnapshot?.message ?: "нет данных"}")
                 }
-                publishStatus("ЭКОНОМ.КАЛЕНДАРЬ: ${calendarSnapshot.message}")
+                publishStatus(if (otcMode) "OTC-РЕЖИМ: без новостной блокировки • анализ структуры и свечей" else "ЭКОНОМ.КАЛЕНДАРЬ: ${calendarSnapshot?.message}")
                 val volatilityAtrPercent = if (prefs.contains("volatility_atr_percent")) {
                     prefs.getFloat("volatility_atr_percent", Float.NaN).takeIf { it.isFinite() }?.toDouble()
                 } else null
