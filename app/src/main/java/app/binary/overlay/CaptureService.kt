@@ -123,8 +123,10 @@ class CaptureService : Service() {
                     latestCandleData=summary.candleData
                     latestImageBase64=makeChartImage(image)
                     latestFullScreenBase64=makeFullScreenImage(image)
-                    latestScreenText=recognizeScreenText(image)
-                    latestDetectedPair=extractCurrencyPair(latestScreenText) ?: latestDetectedPair
+                    if(frameCount==1L || frameCount%120L==0L) {
+                        latestScreenText=recognizeScreenText(image)
+                        latestDetectedPair=extractCurrencyPair(latestScreenText)
+                    }
                     val pair=latestDetectedPair ?:getSharedPreferences("binary_overlay",MODE_PRIVATE).getString("selected_pair","EUR/USD")
                     val tf=getSharedPreferences("binary_overlay",MODE_PRIVATE).getString("selected_timeframe","1m")
                     publishStatus("График готов • $pair • $tf • обнаружено свечей: ${summary.candles} • нажми ПРОГНОЗИРОВАТЬ")
