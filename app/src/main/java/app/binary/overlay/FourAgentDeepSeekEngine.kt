@@ -64,7 +64,6 @@ internal object FourAgentDeepSeekEngine {
         val a4 = request(apiKey, a4Prompt, stage4.toString(), null, null, 650)
         val out = JSONObject(a4.toString())
 
-        val agent2Blocked = a2.optString("status", "BLOCK") != "CLEAR"
         val skepticRisk = a3.optBoolean("material_risk", true)
         val signal = out.optString("signal", "SKIP").uppercase()
         val blockReason = FourAgentVerdictPolicy.blockReason(
