@@ -17,6 +17,7 @@ import android.view.WindowManager
 import android.widget.Button
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 
 class OverlayService : Service() {
@@ -28,41 +29,49 @@ class OverlayService : Service() {
     private lateinit var wm: WindowManager
     private var panel: View? = null
     private lateinit var params: WindowManager.LayoutParams
-    private var statusView: TextView? = null
     private var signalView: TextView? = null
-    private var pairView: TextView? = null
-    private var pairIndex = 0
-    private var frameIndex = 3
     private var pairButton: Button? = null
     private var frameButton: Button? = null
-    private var learningView: TextView? = null
+    private var autoButton: Button? = null
+    private var pairIndex = 0
+    private var frameIndex = 3
+    private var autoRunning = false
+    private var lastStatusMessage = "Ожидание графика. Запусти захват экрана."
     private var registered = false
 
     private val statusReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (intent?.action != CaptureService.ACTION_CAPTURE_STATUS) return
             val message = intent.getStringExtra(CaptureService.EXTRA_STATUS) ?: return
-            learningView?.text = OnlineOutcomeLearner.status(this@OverlayService)
-            val recognizedPair=Regex("[A-Z]{3}/[A-Z]{3}").find(message)?.value
-            if(recognizedPair!=null) {
-                val knownIndex=PAIRS.indexOf(recognizedPair)
-                if(knownIndex>=0) pairIndex=knownIndex
-                pairView?.text="РАСПОЗНАНО: $recognizedPair • ТФ: ${FRAMES[frameIndex]}"
+            lastStatusMessage = message
+            val recognizedPair = Regex("[A-Z]{3}/[A-Z]{3}").find(message)?.value
+            if (recognizedPair != null) {
+                val knownIndex = PAIRS.indexOf(recognizedPair)
+                if (knownIndex >= 0) pairIndex = knownIndex
+                updateSelectors()
             }
-            val firstLine = message.substringBefore("\n")
-            val signalLine = message.lineSequence().firstOrNull { it.contains("ВВЕРХ") || it.contains("ВНИЗ") || it.contains("НЕТ СДЕЛКИ") }
+            if (message.contains("Автопоиск остановлен", true) ||
+                message.contains("ТОЧКА ВХОДА НАЙДЕНА", true)) autoRunning = false
+            if (message.contains("АВТОПОИСК ВКЛЮЧЁН", true) ||
+                message.contains("Захват запущен", true)) autoRunning = true
+            updateAutoButton()
+            val signalLine = message.lineSequence().firstOrNull {
+                it.contains("ВВЕРХ") || it.contains("ВНИЗ") || it.contains("НЕТ СДЕЛКИ") ||
+                    it.contains("ПОКУПКА") || it.contains("ПРОДАЖА")
+            }
             if (signalLine != null) {
                 signalView?.text = signalLine
                 signalView?.setTextColor(when {
-                    signalLine.contains("ВВЕРХ") -> 0xFF55E6A5.toInt()
-                    signalLine.contains("ВНИЗ") -> 0xFFFF7777.toInt()
+                    signalLine.contains("ВВЕРХ") || signalLine.contains("ПОКУПКА") -> 0xFF55E6A5.toInt()
+                    signalLine.contains("ВНИЗ") || signalLine.contains("ПРОДАЖА") -> 0xFFFF7777.toInt()
                     else -> 0xFFFFD166.toInt()
                 })
-                statusView?.text = message.substringAfter("\n", "")
+            } else if (message.contains("ОШИБКА") || message.contains("не найден", true)) {
+                signalView?.text = "ПРОВЕРЬ АНАЛИЗ"
+                signalView?.setTextColor(0xFFFFD166.toInt())
             } else {
-                signalView?.text = "АНАЛИЗ: ОЖИДАНИЕ"
+                signalView?.text = if (autoRunning) "ПОИСК ТОЧКИ ВХОДА…" else "ОЖИДАНИЕ СИГНАЛА"
                 signalView?.setTextColor(0xFFFFFFFF.toInt())
-                statusView?.text = message
             }
         }
     }
@@ -71,114 +80,109 @@ class OverlayService : Service() {
         super.onCreate()
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
         val prefs = getSharedPreferences("binary_overlay", MODE_PRIVATE)
-        pairIndex = PAIRS.indexOf(prefs.getString("selected_pair","EUR/USD")).coerceAtLeast(0)
-        frameIndex = FRAMES.indexOf(prefs.getString("selected_timeframe","1m")).coerceAtLeast(0)
+        pairIndex = PAIRS.indexOf(prefs.getString("selected_pair", "EUR/USD")).coerceAtLeast(0)
+        frameIndex = FRAMES.indexOf(prefs.getString("selected_timeframe", "1m")).coerceAtLeast(0)
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(16, 12, 16, 12)
+            setPadding(10, 7, 10, 7)
             setBackgroundColor(0xF018263A.toInt())
         }
+        val headerRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         val header = TextView(this).apply {
-            text = "BINARY AI • DEMO  ⠿"
-            textSize = 14f
+            text = "BINARY AI  •  DEMO  ⠿"
+            textSize = 12f
             setTextColor(0xFF72E0B2.toInt())
-            setPadding(0,0,0,8)
+            setPadding(2, 2, 8, 5)
             setOnTouchListener(DragTouchListener())
         }
-        root.addView(header)
-        pairView = TextView(this).apply {
-            textSize = 16f
-            setTextColor(0xFFFFFFFF.toInt())
-            setPadding(0,4,0,8)
-        }
-        root.addView(pairView)
-        val selectors = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        pairButton = Button(this).apply {
-            text = "ПАРА: ${PAIRS[pairIndex]}"
-            setOnClickListener {
-                showSelectionDialog("Выбери валютную пару", PAIRS, pairIndex) { selected ->
-                    pairIndex=selected; saveSelection(); updatePairLabel()
-                }
-            }
-        }
-        selectors.addView(pairButton!!, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        frameButton = Button(this).apply {
-            text = "ТФ: ${FRAMES[frameIndex]}"
-            setOnClickListener {
-                showSelectionDialog("Выбери таймфрейм", FRAMES, frameIndex) { selected ->
-                    frameIndex=selected; saveSelection(); updatePairLabel()
-                }
-            }
-        }
-        selectors.addView(frameButton!!, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        root.addView(selectors)
-        root.addView(Button(this).apply {
-            text = "АВТОПОИСК ТОЧКИ ВХОДА"
-            setOnClickListener {
-                val key = SecureKeyStore.read(this@OverlayService)
-                if (key.isNullOrBlank()) statusView?.text = "Сначала добавь DeepSeek API-ключ в настройках приложения"
-                else { statusView?.text = "Умный автопоиск • локальная проверка каждые 3 секунды; DeepSeek только при кандидате"; sendBroadcast(Intent(CaptureService.ACTION_AUTO_START).setPackage(packageName)) }
-            }
-        })
-        root.addView(Button(this).apply {
-            text = "ОСТАНОВИТЬ АВТОПОИСК"
-            setOnClickListener { sendBroadcast(Intent(CaptureService.ACTION_AUTO_STOP).setPackage(packageName)) }
-        })
-        root.addView(Button(this).apply {
-            text = "ПОКАЗАТЬ РАЗМЕТКУ ГРАФИКА"
-            setOnClickListener { showAnnotation() }
-        })
-        root.addView(Button(this).apply {
-            text = "ПРОГНОЗИРОВАТЬ • DeepSeek"
-            setOnClickListener {
-                val key = SecureKeyStore.read(this@OverlayService)
-                if (key.isNullOrBlank()) {
-                    statusView?.text = "Сначала добавь DeepSeek API-ключ в настройках приложения"
-                } else {
-                    statusView?.text = "DeepSeek анализирует график…"
-                    sendBroadcast(Intent(ACTION_FORECAST).setPackage(packageName))
-                }
-            }
-        })
-        signalView = TextView(this).apply {
-            text = "НЕТ СИГНАЛА"
-            textSize = 23f
-            setTypeface(null, android.graphics.Typeface.BOLD)
-            setTextColor(0xFFFFD166.toInt())
-            setPadding(0,12,0,8)
-        }
-        root.addView(signalView)
-        statusView = TextView(this).apply {
-            text = "Ожидание графика. Выбери пару и таймфрейм."
-            textSize = 13f
-            maxLines = 10
-            setTextColor(0xFFFFFFFF.toInt())
-            setPadding(0,8,0,8)
-        }
-        root.addView(statusView)
-        learningView = TextView(this).apply {
-            text = OnlineOutcomeLearner.status(this@OverlayService)
-            textSize = 11f
-            setTextColor(0xFFB8C7D9.toInt())
-            setPadding(0,6,0,6)
-        }
-        root.addView(learningView)
-        root.addView(TextView(this).apply {
-            text = "× Закрыть"
-            textSize = 12f
+        headerRow.addView(header, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        headerRow.addView(TextView(this).apply {
+            text = "×"
+            textSize = 20f
             setTextColor(0xFFFFB4AB.toInt())
+            setPadding(10, 0, 4, 3)
             setOnClickListener { stopSelf() }
         })
+        root.addView(headerRow)
+
+        signalView = TextView(this).apply {
+            text = "ОЖИДАНИЕ СИГНАЛА"
+            textSize = 17f
+            maxLines = 1
+            setTypeface(null, android.graphics.Typeface.BOLD)
+            setTextColor(0xFFFFD166.toInt())
+            setPadding(2, 3, 2, 5)
+        }
+        root.addView(signalView)
+
+        val selectors = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        pairButton = Button(this).apply {
+            textSize = 11f
+            minHeight = 38
+            setPadding(3, 0, 3, 0)
+            setOnClickListener {
+                showSelectionDialog("Валютная пара", PAIRS, pairIndex) { selected ->
+                    pairIndex = selected; saveSelection(); updateSelectors()
+                }
+            }
+        }
+        selectors.addView(pairButton!!, LinearLayout.LayoutParams(0, 40, 1f).apply { marginEnd = 4 })
+        frameButton = Button(this).apply {
+            textSize = 11f
+            minHeight = 38
+            setPadding(3, 0, 3, 0)
+            setOnClickListener {
+                showSelectionDialog("Таймфрейм", FRAMES, frameIndex) { selected ->
+                    frameIndex = selected; saveSelection(); updateSelectors()
+                }
+            }
+        }
+        selectors.addView(frameButton!!, LinearLayout.LayoutParams(0, 40, 1f))
+        root.addView(selectors)
+
+        val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        autoButton = Button(this).apply {
+            textSize = 11f
+            minHeight = 40
+            setOnClickListener {
+                if (autoRunning) {
+                    autoRunning = false
+                    sendBroadcast(Intent(CaptureService.ACTION_AUTO_STOP).setPackage(packageName))
+                    lastStatusMessage = "Автопоиск остановлен"
+                } else {
+                    val key = SecureKeyStore.read(this@OverlayService)
+                    if (key.isNullOrBlank()) {
+                        lastStatusMessage = "Сначала добавь DeepSeek API-ключ в настройках приложения."
+                        showDetails()
+                    } else {
+                        autoRunning = true
+                        sendBroadcast(Intent(CaptureService.ACTION_AUTO_START).setPackage(packageName))
+                    }
+                }
+                updateAutoButton()
+            }
+        }
+        actions.addView(autoButton!!, LinearLayout.LayoutParams(0, 40, 1f).apply { marginEnd = 4 })
+        actions.addView(Button(this).apply {
+            text = "ДЕТАЛИ"
+            textSize = 11f
+            minHeight = 40
+            setOnClickListener { showDetails() }
+        }, LinearLayout.LayoutParams(0, 40, 1f))
+        root.addView(actions)
+
         params = WindowManager.LayoutParams(
-            (resources.displayMetrics.density * 300).toInt(), WindowManager.LayoutParams.WRAP_CONTENT,
+            (resources.displayMetrics.density * 258).toInt(),
+            WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
-        ).apply { gravity = Gravity.TOP or Gravity.END; x = 20; y = 180 }
+        ).apply { gravity = Gravity.TOP or Gravity.END; x = 12; y = 110 }
         panel = root
         wm.addView(root, params)
-        updatePairLabel()
+        updateSelectors()
+        updateAutoButton()
 
         val filter = IntentFilter(CaptureService.ACTION_CAPTURE_STATUS)
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(statusReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
@@ -186,15 +190,51 @@ class OverlayService : Service() {
         registered = true
     }
 
-    private fun updatePairLabel() {
-        pairView?.text = "АКТИВ: ${PAIRS[pairIndex]}   •   ТФ: ${FRAMES[frameIndex]}"
-        pairButton?.text = "ПАРА: ${PAIRS[pairIndex]}"
-        frameButton?.text = "ТФ: ${FRAMES[frameIndex]}"
+    private fun updateSelectors() {
+        pairButton?.text = PAIRS[pairIndex] + " ▾"
+        frameButton?.text = FRAMES[frameIndex] + " ▾"
+    }
+
+    private fun updateAutoButton() {
+        autoButton?.text = if (autoRunning) "■ СТОП ПОИСКА" else "▶ АВТОПОИСК"
+    }
+
+    private fun showDetails() {
+        val body = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(12, 4, 12, 4)
+        }
+        val status = TextView(this).apply {
+            text = lastStatusMessage + "\n\n" + OnlineOutcomeLearner.status(this@OverlayService)
+            textSize = 13f
+            setTextColor(0xFF202830.toInt())
+            setPadding(4, 4, 4, 4)
+        }
+        val scroll = ScrollView(this).apply {
+            addView(status)
+            isFillViewport = true
+        }
+        body.addView(scroll, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            (resources.displayMetrics.heightPixels * 0.58f).toInt().coerceAtLeast(220)
+        ))
+        AlertDialog.Builder(this)
+            .setTitle("Результат анализа • ${PAIRS[pairIndex]} • ${FRAMES[frameIndex]}")
+            .setView(body)
+            .setNegativeButton("НОВЫЙ ПРОГНОЗ") { _, _ ->
+                if (SecureKeyStore.read(this@OverlayService).isNullOrBlank()) {
+                    lastStatusMessage = "Сначала добавь DeepSeek API-ключ в настройках приложения."
+                } else {
+                    lastStatusMessage = "DeepSeek анализирует график…"
+                    sendBroadcast(Intent(ACTION_FORECAST).setPackage(packageName))
+                }
+            }
+            .setNeutralButton("РАЗМЕТКА") { _, _ -> showAnnotation() }
+            .setPositiveButton("ЗАКРЫТЬ", null)
+            .show()
     }
 
     private fun showSelectionDialog(title: String, items: List<String>, selected: Int, onSelected: (Int) -> Unit) {
-        // The main panel is NOT_FOCUSABLE. Give the selector its own focusable
-        // application-overlay window so Android routes taps to the list reliably.
         val dialog = AlertDialog.Builder(this)
             .setTitle(title)
             .setSingleChoiceItems(items.toTypedArray(), selected) { dlg, which ->
@@ -203,37 +243,38 @@ class OverlayService : Service() {
             }
             .setNegativeButton("Отмена", null)
             .create()
-
         dialog.window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
         dialog.setOnShowListener {
             dialog.window?.let { window ->
                 window.clearFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
                 window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
-                window.setDimAmount(0.35f)
+                window.setDimAmount(0.25f)
             }
         }
         dialog.show()
     }
 
     private fun showAnnotation() {
-        val path=getSharedPreferences("binary_overlay",MODE_PRIVATE).getString("last_chart_annotation",null)
-        if(path.isNullOrBlank()) {
-            statusView?.text = "Разметка ещё готовится. Подожди несколько секунд после запуска захвата экрана."
+        val path = getSharedPreferences("binary_overlay", MODE_PRIVATE).getString("last_chart_annotation", null)
+        if (path.isNullOrBlank()) {
+            lastStatusMessage = "Разметка ещё готовится. Подожди немного после запуска захвата экрана."
+            showDetails()
             return
         }
-        val bitmap=BitmapFactory.decodeFile(path)
-        if(bitmap==null) {
-            statusView?.text = "Не удалось открыть последний снимок с разметкой."
+        val bitmap = BitmapFactory.decodeFile(path)
+        if (bitmap == null) {
+            lastStatusMessage = "Не удалось открыть последний снимок с разметкой."
+            showDetails()
             return
         }
-        val image=ImageView(this).apply {
+        val image = ImageView(this).apply {
             setImageBitmap(bitmap)
-            adjustViewBounds=true
-            scaleType=ImageView.ScaleType.FIT_CENTER
+            adjustViewBounds = true
+            scaleType = ImageView.ScaleType.FIT_CENTER
             setBackgroundColor(0xFF101820.toInt())
         }
         AlertDialog.Builder(this)
-            .setTitle("Разметка графика • локальный анализ")
+            .setTitle("Разметка графика")
             .setView(image)
             .setPositiveButton("Закрыть") { _, _ -> bitmap.recycle() }
             .setOnCancelListener { bitmap.recycle() }
@@ -247,11 +288,19 @@ class OverlayService : Service() {
     }
 
     private inner class DragTouchListener : View.OnTouchListener {
-        private var sx=0; private var sy=0; private var tx=0f; private var ty=0f
+        private var sx = 0
+        private var sy = 0
+        private var tx = 0f
+        private var ty = 0f
         override fun onTouch(v: View, e: MotionEvent): Boolean {
-            when(e.action) {
-                MotionEvent.ACTION_DOWN -> { sx=params.x; sy=params.y; tx=e.rawX; ty=e.rawY; return true }
-                MotionEvent.ACTION_MOVE -> { params.x=sx-(e.rawX-tx).toInt(); params.y=sy+(e.rawY-ty).toInt(); panel?.let{wm.updateViewLayout(it,params)}; return true }
+            when (e.action) {
+                MotionEvent.ACTION_DOWN -> { sx = params.x; sy = params.y; tx = e.rawX; ty = e.rawY; return true }
+                MotionEvent.ACTION_MOVE -> {
+                    params.x = sx - (e.rawX - tx).toInt()
+                    params.y = sy + (e.rawY - ty).toInt()
+                    panel?.let { wm.updateViewLayout(it, params) }
+                    return true
+                }
                 MotionEvent.ACTION_UP -> return true
             }
             return false
@@ -259,8 +308,11 @@ class OverlayService : Service() {
     }
 
     override fun onDestroy() {
-        if (registered) { unregisterReceiver(statusReceiver); registered=false }
-        panel?.let { wm.removeView(it) }; panel=null; statusView=null; signalView=null; learningView=null
+        if (registered) { unregisterReceiver(statusReceiver); registered = false }
+        panel?.let { wm.removeView(it) }
+        panel = null
+        signalView = null
+        autoButton = null
         super.onDestroy()
     }
     override fun onBind(intent: Intent?): IBinder? = null
