@@ -92,9 +92,9 @@ OCR-текст экрана: $screenText. Первое изображение �
         val content = JSONArray()
             .put(JSONObject().put("type", "text").put("text", userText))
             .put(JSONObject().put("type", "image_url").put("image_url",
-                JSONObject().put("url", "data:image/jpeg;base64,$fullScreenBase64").put("detail", "original")))
+                JSONObject().put("url", "data:image/jpeg;base64,$fullScreenBase64").put("detail", "high")))
             .put(JSONObject().put("type", "image_url").put("image_url",
-                JSONObject().put("url", "data:image/jpeg;base64,$chartBase64").put("detail", "original")))
+                JSONObject().put("url", "data:image/jpeg;base64,$chartBase64").put("detail", "high")))
         val messages = JSONArray()
             .put(JSONObject().put("role", "system").put("content", system))
             .put(JSONObject().put("role", "user").put("content", content))
@@ -104,13 +104,13 @@ OCR-текст экрана: $screenText. Первое изображение �
             .put("thinking", JSONObject().put("type", "disabled"))
             .put("response_format", JSONObject().put("type", "json_object"))
             .put("temperature", 0.1)
-            .put("max_tokens", 1600)
+            .put("max_tokens", 1100)
 
         val connection = (URL("https://api.deepseek.com/chat/completions").openConnection() as HttpURLConnection)
         try {
             connection.requestMethod = "POST"
             connection.connectTimeout = 20000
-            connection.readTimeout = 90000
+            connection.readTimeout = 60000
             connection.doOutput = true
             connection.setRequestProperty("Content-Type", "application/json")
             connection.setRequestProperty("Authorization", "Bearer $apiKey")
