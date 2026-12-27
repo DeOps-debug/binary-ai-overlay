@@ -193,14 +193,26 @@ class OverlayService : Service() {
     }
 
     private fun showSelectionDialog(title: String, items: List<String>, selected: Int, onSelected: (Int) -> Unit) {
-        AlertDialog.Builder(this)
+        // The main panel is NOT_FOCUSABLE. Give the selector its own focusable
+        // application-overlay window so Android routes taps to the list reliably.
+        val dialog = AlertDialog.Builder(this)
             .setTitle(title)
-            .setSingleChoiceItems(items.toTypedArray(), selected) { dialog, which ->
+            .setSingleChoiceItems(items.toTypedArray(), selected) { dlg, which ->
                 onSelected(which)
-                dialog.dismiss()
+                dlg.dismiss()
             }
             .setNegativeButton("Отмена", null)
-            .show()
+            .create()
+
+        dialog.window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
+        dialog.setOnShowListener {
+            dialog.window?.let { window ->
+                window.clearFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
+                window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+                window.setDimAmount(0.35f)
+            }
+        }
+        dialog.show()
     }
 
     private fun showAnnotation() {
