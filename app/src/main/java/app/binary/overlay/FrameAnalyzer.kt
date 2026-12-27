@@ -2,233 +2,73 @@ package app.binary.overlay
 
 import android.content.Context
 import android.media.Image
-import java.util.ArrayDeque
 import kotlin.math.max
-import kotlin.math.ceil
+import kotlin.math.min
+import kotlin.math.abs
 
-/**
- * Experimental color-mask component scan.
- * Components are candle-like candidates only; no OHLC values or trading signal are produced.
- */
 internal object FrameAnalyzer {
-    data class Summary(
-        val redPercent: Int,
-        val greenPercent: Int,
-        val redCandidates: Int,
-        val greenCandidates: Int,
-        val rightmost: String,
-        val wickHint: String,
-        val rightmostSize: String,
-        val rightmostBody: String,
-        val rightmostWicks: String,
-        val rightmostFill: String,
-        val rightmostQuality: String,
-        val componentCount: Int,
-        val sampledPixels: Int
-    )
+    data class Candle(val color:Int,val high:Int,val low:Int,val open:Int,val close:Int,val body:Int)
+    data class Summary(val candles:Int,val direction:String,val confidence:Int,val rsi:Int,val trend:String,val reason:String)
 
-    private data class Component(
-        val color: Int,
-        val minX: Int,
-        val maxX: Int,
-        val minY: Int,
-        val maxY: Int,
-        val coreTop: Int,
-        val coreBottom: Int,
-        val area: Int,
-        val occupiedColumns: Int
-    )
-
-    fun summarize(context: Context, image: Image): Summary {
-        val prefs = context.getSharedPreferences("binary_overlay", Context.MODE_PRIVATE)
-        val region = prefs.getString("chart_region", "standard") ?: "standard"
-        val defaults = when (region) {
-            "upper" -> listOf(0.10f, 0.90f, 0.12f, 0.65f)
-            "lower" -> listOf(0.10f, 0.90f, 0.35f, 0.90f)
-            else -> listOf(0.12f, 0.88f, 0.20f, 0.82f)
+    fun summarize(context:Context,image:Image):Summary {
+        val p=context.getSharedPreferences("binary_overlay",Context.MODE_PRIVATE)
+        val region=p.getString("chart_region","standard") ?: "standard"
+        val d=when(region){"upper"->listOf(.10f,.90f,.12f,.65f);"lower"->listOf(.10f,.90f,.35f,.90f);else->listOf(.12f,.88f,.20f,.82f)}
+        val l=(image.width*(if(region=="custom")p.getFloat("region_left",d[0]) else d[0])).toInt().coerceIn(0,image.width-1)
+        val r=(image.width*(if(region=="custom")p.getFloat("region_right",d[1]) else d[1])).toInt().coerceIn(l+1,image.width)
+        val t=(image.height*(if(region=="custom")p.getFloat("region_top",d[2]) else d[2])).toInt().coerceIn(0,image.height-1)
+        val b=(image.height*(if(region=="custom")p.getFloat("region_bottom",d[3]) else d[3])).toInt().coerceIn(t+1,image.height)
+        val plane=image.planes.firstOrNull() ?: return empty()
+        val buf=plane.buffer; val sx=max(2,(r-l)/260); val sy=max(2,(b-t)/180)
+        val w=((r-l+sx-1)/sx).coerceAtLeast(1); val h=((b-t+sy-1)/sy).coerceAtLeast(1)
+        val px=Array(w){IntArray(h)}
+        for(x in 0 until w) for(y in 0 until h) {
+            val i=(t+y*sy)*plane.rowStride+(l+x*sx)*plane.pixelStride
+            if(i<0 || i+2>=buf.limit()) continue
+            val rr=buf.get(i).toInt() and 255; val gg=buf.get(i+1).toInt() and 255; val bb=buf.get(i+2).toInt() and 255
+            if(max(rr,max(gg,bb))-min(rr,min(gg,bb))>48 && max(rr,max(gg,bb))>85)
+                px[x][y]=when {rr>gg*1.2 && rr>bb*1.15->1;gg>rr*1.15 && gg>bb*1.1->2;else->0}
         }
-        val leftRatio = if (region == "custom") prefs.getFloat("region_left", defaults[0]) else defaults[0]
-        val rightRatio = if (region == "custom") prefs.getFloat("region_right", defaults[1]) else defaults[1]
-        val topRatio = if (region == "custom") prefs.getFloat("region_top", defaults[2]) else defaults[2]
-        val bottomRatio = if (region == "custom") prefs.getFloat("region_bottom", defaults[3]) else defaults[3]
-
-        val plane = image.planes.firstOrNull() ?: return emptySummary()
-        val buffer = plane.buffer
-        val pixelStride = plane.pixelStride
-        val rowStride = plane.rowStride
-        val left = (image.width * leftRatio).toInt().coerceIn(0, image.width - 1)
-        val right = (image.width * rightRatio).toInt().coerceIn(left + 1, image.width)
-        val top = (image.height * topRatio).toInt().coerceIn(0, image.height - 1)
-        val bottom = (image.height * bottomRatio).toInt().coerceIn(top + 1, image.height)
-
-        val stepX = max(2, (right - left) / 180)
-        val stepY = max(2, (bottom - top) / 120)
-        val gridW = ceil((right - left).toDouble() / stepX).toInt().coerceAtLeast(1)
-        val gridH = ceil((bottom - top).toDouble() / stepY).toInt().coerceAtLeast(1)
-        val mask = IntArray(gridW * gridH)
-        var redPixels = 0
-        var greenPixels = 0
-        var sampled = 0
-
-        for (gy in 0 until gridH) {
-            val y = top + gy * stepY
-            for (gx in 0 until gridW) {
-                val x = left + gx * stepX
-                val index = y * rowStride + x * pixelStride
-                if (index < 0 || index + 2 >= buffer.limit()) continue
-                val r = buffer.get(index).toInt() and 0xFF
-                val g = buffer.get(index + 1).toInt() and 0xFF
-                val b = buffer.get(index + 2).toInt() and 0xFF
-                val hi = max(r, max(g, b))
-                val lo = minOf(r, g, b)
-                if (hi - lo > 55 && hi > 90) {
-                    when {
-                        r > g * 1.25 && r > b * 1.2 -> {
-                            mask[gy * gridW + gx] = 1
-                            redPixels++
-                        }
-                        g > r * 1.2 && g > b * 1.15 -> {
-                            mask[gy * gridW + gx] = 2
-                            greenPixels++
-                        }
-                    }
+        val cs=ArrayList<Candle>(); var x=0
+        while(x<w) {
+            while(x<w && (0 until h).none{px[x][it]!=0}) x++
+            if(x>=w) break
+            val start=x; var end=x
+            while(end+1<w && (0 until h).any{px[end+1][it]!=0}) end++
+            val width=end-start+1
+            if(width in 2..18) {
+                val rows=IntArray(h);var red=0;var green=0;var top=h;var bottom=-1
+                for(xx in start..end) for(yy in 0 until h) when(px[xx][yy]) {
+                    1->{rows[yy]++;red++;top=min(top,yy);bottom=max(bottom,yy)}
+                    2->{rows[yy]++;green++;top=min(top,yy);bottom=max(bottom,yy)}
                 }
-                sampled++
-            }
-        }
-        if (sampled == 0) return emptySummary()
-
-        val visited = BooleanArray(mask.size)
-        val components = ArrayList<Component>()
-        val queue = ArrayDeque<Int>()
-        for (start in mask.indices) {
-            val color = mask[start]
-            if (color == 0 || visited[start]) continue
-            visited[start] = true
-            queue.add(start)
-            var minX = gridW
-            var maxX = -1
-            var minY = gridH
-            var maxY = -1
-            val rowCounts = IntArray(gridH)
-            val columnCounts = IntArray(gridW)
-            var area = 0
-            while (queue.isNotEmpty()) {
-                val p = queue.removeFirst()
-                val px = p % gridW
-                val py = p / gridW
-                minX = minOf(minX, px)
-                maxX = maxOf(maxX, px)
-                minY = minOf(minY, py)
-                maxY = maxOf(maxY, py)
-                rowCounts[py]++
-                columnCounts[px]++
-                area++
-                // Use 4-connectivity: diagonal-only touches should not merge
-                // separate candle bodies, grid fragments or neighboring chart marks.
-                val neighbors = intArrayOf(
-                    if (px > 0) p - 1 else -1,
-                    if (px + 1 < gridW) p + 1 else -1,
-                    if (py > 0) p - gridW else -1,
-                    if (py + 1 < gridH) p + gridW else -1
-                )
-                for (ni in neighbors) {
-                    if (ni >= 0 && !visited[ni] && mask[ni] == color) {
-                        visited[ni] = true
-                        queue.add(ni)
+                if(red+green>=5 && bottom-top>=4 && (red==0 || green==0 || min(red,green)*4<red+green)) {
+                    val threshold=max(1,(width*.35).toInt());var bt=-1;var be=-1
+                    for(yy in top..bottom) if(rows[yy]>=threshold){if(bt<0)bt=yy;be=yy}
+                    if(bt>=0) {
+                        val color=if(green>red)2 else 1
+                        cs.add(Candle(color,top,bottom,if(color==2)be else bt,if(color==2)bt else be,be-bt+1))
                     }
                 }
             }
-
-            val width = maxX - minX + 1
-            val height = maxY - minY + 1
-            // Exclude broad chart lines, isolated speckles and large filled UI regions.
-            if (width !in 1..16 || height < 3 || area < 3) continue
-            val coreThreshold = max(1, ceil(width * 0.45).toInt())
-            var coreTop = -1
-            var coreBottom = -1
-            for (row in minY..maxY) {
-                if (rowCounts[row] >= coreThreshold) {
-                    if (coreTop < 0) coreTop = row
-                    coreBottom = row
-                }
-            }
-            if (coreTop < 0) continue
-            val occupiedColumns = columnCounts.count { it > 0 }
-            components.add(Component(color, minX, maxX, minY, maxY, coreTop, coreBottom, area, occupiedColumns))
+            x=end+1
         }
-
-        val red = components.filter { it.color == 1 }
-        val green = components.filter { it.color == 2 }
-        val rightCandidate = components.maxByOrNull { it.maxX }
-        val rightLabel = when (rightCandidate?.color) {
-            1 -> "красная"
-            2 -> "зелёная"
-            else -> "не определена"
-        }
-        val wickLabel = if (rightCandidate == null) {
-            "не обнаружена"
-        } else {
-            val upper = rightCandidate.coreTop - rightCandidate.minY
-            val lower = rightCandidate.maxY - rightCandidate.coreBottom
-            when {
-                upper > 0 && lower > 0 -> "сверху и снизу"
-                upper > 0 -> "сверху"
-                lower > 0 -> "снизу"
-                else -> "не видна"
-            }
-        }
-        val rightSize = if (rightCandidate == null) {
-            "—"
-        } else {
-            "${rightCandidate.maxX - rightCandidate.minX + 1}×${rightCandidate.maxY - rightCandidate.minY + 1}"
-        }
-        val rightBody = if (rightCandidate == null) {
-            "—"
-        } else {
-            "${rightCandidate.coreBottom - rightCandidate.coreTop + 1} яч."
-        }
-        val rightWicks = if (rightCandidate == null) {
-            "—"
-        } else {
-            "В:${rightCandidate.coreTop - rightCandidate.minY} Н:${rightCandidate.maxY - rightCandidate.coreBottom}"
-        }
-        val rightFill = if (rightCandidate == null) {
-            "—"
-        } else {
-            val boxArea = (rightCandidate.maxX - rightCandidate.minX + 1) *
-                (rightCandidate.maxY - rightCandidate.minY + 1)
-            "${rightCandidate.area * 100 / boxArea}%"
-        }
-        // Diagnostic heuristic only: not a candle probability or a trading confidence score.
-        val rightQuality = if (rightCandidate == null) {
-            "—"
-        } else {
-            val width = rightCandidate.maxX - rightCandidate.minX + 1
-            val height = rightCandidate.maxY - rightCandidate.minY + 1
-            val boxArea = width * height
-            val fill = rightCandidate.area * 100 / boxArea
-            val verticalCoverage = (rightCandidate.coreBottom - rightCandidate.coreTop + 1) * 100 / height
-            val horizontalCoverage = rightCandidate.occupiedColumns * 100 / width
-            val quality = (fill * 0.40 + verticalCoverage * 0.30 + horizontalCoverage * 0.30).toInt().coerceIn(0, 100)
-            "$quality/100 (ширина $horizontalCoverage%)"
-        }
-        return Summary(
-            redPixels * 100 / sampled,
-            greenPixels * 100 / sampled,
-            red.size,
-            green.size,
-            rightLabel,
-            wickLabel,
-            rightSize,
-            rightBody,
-            rightWicks,
-            rightFill,
-            rightQuality,
-            components.size,
-            sampled
-        )
+        if(cs.size<8)return Summary(cs.size,"НЕТ ПРОГНОЗА",0,0,"—","Недостаточно распознанных свечей: минимум 8")
+        val seq=cs.takeLast(30);val closes=seq.map{-it.close.toDouble()}
+        val fast=ema(closes,5);val slow=ema(closes,13);val rv=rsi(closes)
+        val up=seq.takeLast(5).count{it.color==2};val down=5-up;val last=seq.last();val prev=seq[seq.lastIndex-1]
+        var score=if(fast>slow)2 else -2
+        score+=if(closes.last()>closes[closes.size-3])1 else -1
+        score+=if(up>down)1 else if(down>up)-1 else 0
+        score+=if(last.color==2)1 else -1
+        if(rv>=72)score--;if(rv<=28)score++
+        if(last.color==2 && prev.color==1 && last.body>prev.body)score+=2
+        if(last.color==1 && prev.color==2 && last.body>prev.body)score-=2
+        val dir=when{score>=3->"ВВЕРХ";score<=-3->"ВНИЗ";else->"НЕТ ПРОГНОЗА"}
+        val conf=if(dir=="НЕТ ПРОГНОЗА")0 else (50+abs(score)*6).coerceAtMost(85)
+        return Summary(seq.size,dir,conf,rv,if(fast>slow)"вверх" else "вниз","балл $score • RSI $rv • EMA5/13 • последние свечи: зелёных $up, красных $down")
     }
-
-    private fun emptySummary() = Summary(0, 0, 0, 0, "не определена", "не обнаружена", "—", "—", "—", "—", "—", 0, 0)
+    private fun ema(v:List<Double>,n:Int):Double {val a=2.0/(n+1);var e=v.first();for(i in 1 until v.size)e=v[i]*a+e*(1-a);return e}
+    private fun rsi(v:List<Double>):Int {var g=0.0;var loss=0.0;for(i in max(1,v.size-14) until v.size){val z=v[i]-v[i-1];if(z>0)g+=z else loss-=z};if(loss==0.0)return 100;return (100-100/(1+g/loss)).toInt().coerceIn(0,100)}
+    private fun empty()=Summary(0,"НЕТ ПРОГНОЗА",0,0,"—","Нет данных изображения")
 }
