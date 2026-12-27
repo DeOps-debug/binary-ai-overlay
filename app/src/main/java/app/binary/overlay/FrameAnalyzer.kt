@@ -35,7 +35,8 @@ internal object FrameAnalyzer {
         val maxY: Int,
         val coreTop: Int,
         val coreBottom: Int,
-        val area: Int
+        val area: Int,
+        val occupiedColumns: Int
     )
 
     fun summarize(context: Context, image: Image): Summary {
@@ -153,7 +154,8 @@ internal object FrameAnalyzer {
                 }
             }
             if (coreTop < 0) continue
-            components.add(Component(color, minX, maxX, minY, maxY, coreTop, coreBottom, area))
+            val occupiedColumns = columnCounts.count { it > 0 }
+            components.add(Component(color, minX, maxX, minY, maxY, coreTop, coreBottom, area, occupiedColumns))
         }
 
         val red = components.filter { it.color == 1 }
@@ -207,8 +209,9 @@ internal object FrameAnalyzer {
             val boxArea = width * height
             val fill = rightCandidate.area * 100 / boxArea
             val verticalCoverage = (rightCandidate.coreBottom - rightCandidate.coreTop + 1) * 100 / height
-            val quality = (fill * 0.45 + verticalCoverage * 0.35 + 20).toInt().coerceIn(0, 100)
-            "$quality/100"
+            val horizontalCoverage = rightCandidate.occupiedColumns * 100 / width
+            val quality = (fill * 0.40 + verticalCoverage * 0.30 + horizontalCoverage * 0.30).toInt().coerceIn(0, 100)
+            "$quality/100 (ширина $horizontalCoverage%)"
         }
         return Summary(
             redPixels * 100 / sampled,
