@@ -351,14 +351,14 @@ class CaptureService : Service() {
                     }
                 }.orEmpty().ifBlank { "Другие сценарии не подтверждены" }
                 val nextScanNote = if(autoSearchEnabled && (action=="WAIT" || confidence<70 || quality=="POOR"))
-                    "\\nАВТОПОИСК ПРОДОЛЖАЕТСЯ • следующая проверка через 6 секунд" else ""
-                publishStatus("$label • $pairSeen • $tfSeen\\nУВЕРЕННОСТЬ МОДЕЛИ: $confidence% (не статистическая вероятность)\\n$calibrationText\\nВход: $entry • Экспирация: $expiry\\n$setup\\nСЦЕНАРИИ (до 3):\\n$candidateText\\n$blockReason\\nПричины: $reasons\\nОтмена: $invalid\\nКачество данных: $quality$nextScanNote")
+                    "\nАВТОПОИСК ПРОДОЛЖАЕТСЯ • следующая проверка через 6 секунд" else ""
+                publishStatus("$label • $pairSeen • $tfSeen\nУВЕРЕННОСТЬ МОДЕЛИ: $confidence% (не статистическая вероятность)\n$calibrationText\nВход: $entry • Экспирация: $expiry\n$setup\nСЦЕНАРИИ (до 3):\n$candidateText\n$blockReason\nПричины: $reasons\nОтмена: $invalid\nКачество данных: $quality$nextScanNote")
                 if(autoSearchEnabled && (action=="WAIT" || confidence<70 || quality=="POOR")) {
                     scheduleNextAutoScan()
                 } else if(autoSearchEnabled && (action=="BUY" || action=="SELL")) {
                     autoSearchEnabled=false
                     autoHandler.removeCallbacks(autoRunnable)
-                    publishStatus("$label • ТОЧКА ВХОДА НАЙДЕНА • автопоиск остановлен\\n$pairSeen • $tfSeen\\nУВЕРЕННОСТЬ МОДЕЛИ: $confidence%\\n$calibrationText\\n$entry • $expiry\\n$setup\\nСЦЕНАРИИ (до 3):\\n$candidateText\\n$blockReason")
+                    publishStatus("$label • ТОЧКА ВХОДА НАЙДЕНА • автопоиск остановлен\n$pairSeen • $tfSeen\nУВЕРЕННОСТЬ МОДЕЛИ: $confidence%\n$calibrationText\n$entry • $expiry\n$setup\nСЦЕНАРИИ (до 3):\n$candidateText\n$blockReason")
                 }
             }catch(e:Exception){
                 lastAutoFingerprint=null
