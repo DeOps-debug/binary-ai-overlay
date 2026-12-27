@@ -19,7 +19,11 @@ class FourAgentVerdictPolicyTest {
         assertNull(check())
     }
 
-    @Test fun acceptsPocketOptionOtcPairLabel() {\n        assertNull(check(pair = "EUR/USD OTC"))\n    }\n\n    @Test fun agent2BlockAlwaysWins() {
+    @Test fun acceptsPocketOptionOtcPairLabel() {
+        assertNull(check(pair = "EUR/USD OTC"))
+    }
+
+    @Test fun agent2BlockAlwaysWins() {
         assertEquals("Агент 2: новостной/волатильностный фильтр заблокировал рынок", check(a2 = "BLOCK"))
         assertEquals("Агент 2: новостной/волатильностный фильтр заблокировал рынок", check(a2 = "UNKNOWN"))
     }
