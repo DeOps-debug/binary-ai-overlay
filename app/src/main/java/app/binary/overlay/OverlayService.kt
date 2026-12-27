@@ -29,6 +29,8 @@ class OverlayService : Service() {
     }
     private lateinit var wm: WindowManager
     private var panel: View? = null
+    private var reopenHandle: TextView? = null
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density + 0.5f).toInt()
     private lateinit var params: WindowManager.LayoutParams
     private var signalView: TextView? = null
     private var candidateView: TextView? = null
@@ -99,30 +101,31 @@ class OverlayService : Service() {
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(7, 4, 7, 4)
+            setPadding(dp(10), dp(7), dp(10), dp(8))
             setBackgroundColor(0xF018263A.toInt())
         }
         val headerRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         val header = TextView(this).apply {
             text = "BINARY AI  •  DEMO  ⠿"
-            textSize = 10f
+            textSize = 12f
             setTextColor(0xFF72E0B2.toInt())
             setPadding(2, 2, 8, 5)
             setOnTouchListener(DragTouchListener())
         }
         headerRow.addView(header, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         headerRow.addView(TextView(this).apply {
-            text = "×"
-            textSize = 20f
+            text = "−"
+            contentDescription = "Скрыть оверлей"
+            textSize = 24f
             setTextColor(0xFFFFB4AB.toInt())
             setPadding(10, 0, 4, 3)
-            setOnClickListener { stopSelf() }
+            setOnClickListener { hidePanel() }
         })
         root.addView(headerRow)
 
         signalView = TextView(this).apply {
             text = "ОЖИДАНИЕ СИГНАЛА"
-            textSize = 14f
+            textSize = 20f
             maxLines = 1
             setTypeface(null, android.graphics.Typeface.BOLD)
             setTextColor(0xFFFFD166.toInt())
@@ -131,8 +134,8 @@ class OverlayService : Service() {
         root.addView(signalView)
         candidateView = TextView(this).apply {
             text = "Ожидание сценариев входа…"
-            textSize = 10f
-            maxLines = 2
+            textSize = 12f
+            maxLines = 3
             setTextColor(0xFFB8C7D9.toInt())
             setPadding(2, 0, 2, 3)
         }
@@ -140,10 +143,10 @@ class OverlayService : Service() {
 
         val selectors = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         pairButton = Button(this).apply {
-            textSize = 10f
+            textSize = 12f
             setTextColor(0xFFFFFFFF.toInt())
             backgroundTintList = ColorStateList.valueOf(0xFF34465E.toInt())
-            minHeight = 28
+            minHeight = dp(38)
             setPadding(3, 0, 3, 0)
             setOnClickListener {
                 showSelectionDialog("Валютная пара", PAIRS, pairIndex) { selected ->
@@ -151,7 +154,7 @@ class OverlayService : Service() {
                 }
             }
         }
-        selectors.addView(pairButton!!, LinearLayout.LayoutParams(0, 30, 1f).apply { marginEnd = 4 })
+        selectors.addView(pairButton!!, LinearLayout.LayoutParams(0, dp(40), 1f).apply { marginEnd = 4 })
         frameButton = Button(this).apply {
             textSize = 10f
             setTextColor(0xFFFFFFFF.toInt())
@@ -199,11 +202,11 @@ class OverlayService : Service() {
             backgroundTintList = ColorStateList.valueOf(0xFF34465E.toInt())
             minHeight = 28
             setOnClickListener { showDetails() }
-        }, LinearLayout.LayoutParams(0, 40, 1f))
+        }, LinearLayout.LayoutParams(0, dp(42), 1f))
         root.addView(actions)
 
         params = WindowManager.LayoutParams(
-            (resources.displayMetrics.density * 176).toInt(),
+            dp(212),
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
@@ -211,6 +214,7 @@ class OverlayService : Service() {
         ).apply { gravity = Gravity.TOP or Gravity.END; x = 12; y = 110 }
         panel = root
         wm.addView(root, params)
+        createReopenHandle()
         updateSelectors()
         updateAutoButton()
 
@@ -218,6 +222,37 @@ class OverlayService : Service() {
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(statusReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
         else { @Suppress("DEPRECATION") registerReceiver(statusReceiver, filter) }
         registered = true
+    }
+
+    private fun createReopenHandle() {
+        val handle = TextView(this).apply {
+            text = "AI"
+            textSize = 13f
+            setTypeface(null, android.graphics.Typeface.BOLD)
+            gravity = Gravity.CENTER
+            setTextColor(0xFFFFFFFF.toInt())
+            setBackgroundColor(0xFF245A49.toInt())
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+            setOnClickListener { showPanel() }
+        }
+        reopenHandle = handle
+        val handleParams = WindowManager.LayoutParams(
+            dp(46), dp(42), WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT
+        ).apply { gravity = Gravity.TOP or Gravity.END; x = dp(8); y = dp(110) }
+        wm.addView(handle, handleParams)
+        handle.visibility = View.GONE
+    }
+
+    private fun hidePanel() {
+        panel?.visibility = View.GONE
+        reopenHandle?.visibility = View.VISIBLE
+    }
+
+    private fun showPanel() {
+        panel?.visibility = View.VISIBLE
+        reopenHandle?.visibility = View.GONE
     }
 
     private fun updateSelectors() {
@@ -314,7 +349,8 @@ class OverlayService : Service() {
     private fun saveSelection() {
         getSharedPreferences("binary_overlay", MODE_PRIVATE).edit()
             .putString("selected_pair", PAIRS[pairIndex])
-            .putString("selected_timeframe", FRAMES[frameIndex]).apply()
+            .putString("selected_timeframe", FRAMES[frameIndex])
+            .putBoolean("pair_selection_manual", true).apply()
     }
 
     private inner class DragTouchListener : View.OnTouchListener {
@@ -340,6 +376,8 @@ class OverlayService : Service() {
     override fun onDestroy() {
         if (registered) { unregisterReceiver(statusReceiver); registered = false }
         panel?.let { wm.removeView(it) }
+        reopenHandle?.let { wm.removeView(it) }
+        reopenHandle = null
         panel = null
         signalView = null
         candidateView = null
