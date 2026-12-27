@@ -36,7 +36,7 @@ class MainActivity : Activity() {
             setPadding(0, 10, 0, 8)
         }
         root.addView(label("BINARY AI OVERLAY", 25f))
-        root.addView(label("Бета 0.3 • демо-тестирование"))
+        root.addView(label("Экспериментальный анализ свечей • только демо"))
         root.addView(label("Приложение не открывает сделки. Захват экрана — только после разрешения Android."))
         root.addView(label("ГРАНИЦЫ ОБЛАСТИ ГРАФИКА", 17f))
         root.addView(label("Настрой края зоны так, чтобы внутри оставался график, а кнопки и панели брокера были снаружи.", 13f))
@@ -67,7 +67,7 @@ class MainActivity : Activity() {
             text = "Сбросить к стандартной области"
             setOnClickListener { setPreset("standard") }
         })
-        root.addView(label("Это настройка прямоугольника, а не распознавание свечей. Проценты красного и зелёного цвета не являются торговым сигналом.", 12f))
+        root.addView(label("Для анализа выбери только область свечного графика. Панели, шкалы и индикаторы брокера исключи из области.", 12f))
         root.addView(Button(this).apply {
             text = "Разрешить плавающее окно"
             setOnClickListener {
