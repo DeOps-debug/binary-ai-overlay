@@ -46,6 +46,33 @@ internal object ChartAnnotationRenderer {
             val level=Paint(Paint.ANTI_ALIAS_FLAG).apply { color=Color.YELLOW;strokeWidth=max(2f,bitmap.width/700f);style=Paint.Style.STROKE;pathEffect=android.graphics.DashPathEffect(floatArrayOf(12f,8f),0f) }
             canvas.drawLine(0f,sy(resistance),bitmap.width.toFloat(),sy(resistance),level)
             canvas.drawLine(0f,sy(support),bitmap.width.toFloat(),sy(support),level)
+            val pivotPaint=Paint(Paint.ANTI_ALIAS_FLAG).apply { color=Color.MAGENTA;strokeWidth=max(3f,bitmap.width/450f);style=Paint.Style.STROKE }
+            val peaks=points.indices.filter { i -> i>0 && i<points.lastIndex && points[i].high<=points[i-1].high && points[i].high<=points[i+1].high }
+            val troughs=points.indices.filter { i -> i>0 && i<points.lastIndex && points[i].low>=points[i-1].low && points[i].low>=points[i+1].low }
+            fun connect(indices:List<Int>,useHigh:Boolean) {
+                if(indices.size<2) return
+                val first=points[indices.first()]; val lastPivot=points[indices.last()]
+                canvas.drawLine(sx(first.x),sy(if(useHigh) first.high else first.low),sx(lastPivot.x),sy(if(useHigh) lastPivot.high else lastPivot.low),pivotPaint)
+            }
+            val patternText=scan.patterns.joinToString(" ").lowercase()
+            if(patternText.contains("треугольник") || patternText.contains("клин") || patternText.contains("канал")) {
+                connect(peaks.takeLast(4),true)
+                connect(troughs.takeLast(4),false)
+            }
+            if(patternText.contains("двойная вершина") || patternText.contains("голова и плечи")) {
+                val selected=peaks.takeLast(if(patternText.contains("голова и плечи")) 3 else 2)
+                if(selected.size>=2) {
+                    val p=selected.map { points[it] }
+                    for(i in 0 until p.lastIndex) canvas.drawLine(sx(p[i].x),sy(p[i].high),sx(p[i+1].x),sy(p[i+1].high),pivotPaint)
+                }
+            }
+            if(patternText.contains("двойное дно") || patternText.contains("перевёрнутая голова")) {
+                val selected=troughs.takeLast(if(patternText.contains("перевёрнутая голова")) 3 else 2)
+                if(selected.size>=2) {
+                    val p=selected.map { points[it] }
+                    for(i in 0 until p.lastIndex) canvas.drawLine(sx(p[i].x),sy(p[i].low),sx(p[i+1].x),sy(p[i+1].low),pivotPaint)
+                }
+            }
             val last=points.last()
             val isBuy=scan.direction=="BUY"; val isSell=scan.direction=="SELL"
             val marker=Paint(Paint.ANTI_ALIAS_FLAG).apply { color=if(isBuy) Color.GREEN else if(isSell) Color.RED else Color.WHITE;strokeWidth=max(4f,bitmap.width/250f);style=Paint.Style.STROKE }
