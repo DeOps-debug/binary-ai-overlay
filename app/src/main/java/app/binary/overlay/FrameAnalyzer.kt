@@ -22,6 +22,7 @@ internal object FrameAnalyzer {
         val rightmostBody: String,
         val rightmostWicks: String,
         val rightmostFill: String,
+        val rightmostQuality: String,
         val componentCount: Int,
         val sampledPixels: Int
     )
@@ -109,6 +110,7 @@ internal object FrameAnalyzer {
             var minY = gridH
             var maxY = -1
             val rowCounts = IntArray(gridH)
+            val columnCounts = IntArray(gridW)
             var area = 0
             while (queue.isNotEmpty()) {
                 val p = queue.removeFirst()
@@ -119,6 +121,7 @@ internal object FrameAnalyzer {
                 minY = minOf(minY, py)
                 maxY = maxOf(maxY, py)
                 rowCounts[py]++
+                columnCounts[px]++
                 area++
                 // Use 4-connectivity: diagonal-only touches should not merge
                 // separate candle bodies, grid fragments or neighboring chart marks.
@@ -195,6 +198,18 @@ internal object FrameAnalyzer {
                 (rightCandidate.maxY - rightCandidate.minY + 1)
             "${rightCandidate.area * 100 / boxArea}%"
         }
+        // Diagnostic heuristic only: not a candle probability or a trading confidence score.
+        val rightQuality = if (rightCandidate == null) {
+            "—"
+        } else {
+            val width = rightCandidate.maxX - rightCandidate.minX + 1
+            val height = rightCandidate.maxY - rightCandidate.minY + 1
+            val boxArea = width * height
+            val fill = rightCandidate.area * 100 / boxArea
+            val verticalCoverage = (rightCandidate.coreBottom - rightCandidate.coreTop + 1) * 100 / height
+            val quality = (fill * 0.45 + verticalCoverage * 0.35 + 20).toInt().coerceIn(0, 100)
+            "$quality/100"
+        }
         return Summary(
             redPixels * 100 / sampled,
             greenPixels * 100 / sampled,
@@ -206,10 +221,11 @@ internal object FrameAnalyzer {
             rightBody,
             rightWicks,
             rightFill,
+            rightQuality,
             components.size,
             sampled
         )
     }
 
-    private fun emptySummary() = Summary(0, 0, 0, 0, "не определена", "не обнаружена", "—", "—", "—", "—", 0, 0)
+    private fun emptySummary() = Summary(0, 0, 0, 0, "не определена", "не обнаружена", "—", "—", "—", "—", "—", 0, 0)
 }
