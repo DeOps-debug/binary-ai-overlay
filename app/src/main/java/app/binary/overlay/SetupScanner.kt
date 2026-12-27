@@ -14,7 +14,11 @@ internal object SetupScanner {
         val upperWick get()=max(0.0,high-max(open,close))
         val lowerWick get()=max(0.0,min(open,close)-low)
     }
-    fun scan(context:Context,data:String):Result {
+    fun scan(context:Context,data:String):Result =
+        scan(data) { pattern -> PatternLearning.adjustment(context, pattern) }
+
+    /** Pure scanner entry point used by deterministic JVM tests. */
+    internal fun scan(data:String, adjustment:(String)->Int = { 0 }):Result {
         val rx=Regex("""color=(GREEN|RED), highY=(-?\d+), lowY=(-?\d+), openY=(-?\d+), closeY=(-?\d+), bodyPx=(\d+)""")
         val candles=rx.findAll(data).mapNotNull { m ->
             val hy=m.groupValues[2].toDoubleOrNull() ?: return@mapNotNull null
@@ -90,7 +94,7 @@ internal object SetupScanner {
         val strength=abs(fast-slow)/span
         val regime=when { strength>0.12 -> if(up) "восходящий тренд" else "нисходящий тренд"; else -> "боковое движение / диапазон" }
         val distinct=patterns.distinct()
-        val learned=distinct.sumOf { PatternLearning.adjustment(context,it) }.coerceIn(-2,2)
+        val learned=distinct.sumOf { adjustment(it) }.coerceIn(-2,2)
         score=(score+learned).coerceIn(-10,10)
         val direction=when { score>=3 -> "BUY"; score<=-3 -> "SELL"; else -> "WAIT" }
         val candidate=direction!="WAIT" && (distinct.isNotEmpty() || strength>0.18)
