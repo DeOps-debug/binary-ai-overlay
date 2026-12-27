@@ -42,6 +42,43 @@ internal object SetupScanner {
             val tolerance=max(2.0,(resistance-support)*0.045)
             if(recent.count { abs(it.high-resistance)<=tolerance }>=2 && last.close<resistance-tolerance) { patterns+="Двойная вершина / сопротивление"; score-=2 }
             if(recent.count { abs(it.low-support)<=tolerance }>=2 && last.close>support+tolerance) { patterns+="Двойное дно / поддержка"; score+=2 }
+            val highs=recent.map { it.high }
+            val lows=recent.map { it.low }
+            val highSlope=slope(highs)
+            val lowSlope=slope(lows)
+            val widthNow=(highs.last()-lows.last()).coerceAtLeast(0.1)
+            val widthStart=(highs.first()-lows.first()).coerceAtLeast(0.1)
+            if(highSlope < -0.04 && lowSlope > 0.04) {
+                patterns += "Симметричный треугольник"
+                if(last.close > resistance-tolerance) score += 1 else if(last.close < support+tolerance) score -= 1
+            } else if(abs(highSlope) < 0.04 && lowSlope > 0.04) {
+                patterns += "Восходящий треугольник"; score += 1
+            } else if(highSlope < -0.04 && abs(lowSlope) < 0.04) {
+                patterns += "Нисходящий треугольник"; score -= 1
+            }
+            if(widthNow < widthStart*0.72 && highSlope > 0.03 && lowSlope > highSlope+0.02) {
+                patterns += "Восходящий клин"; score -= 2
+            } else if(widthNow < widthStart*0.72 && highSlope < -0.03 && lowSlope > highSlope+0.02) {
+                patterns += "Нисходящий клин"; score += 2
+            } else if(abs(highSlope-lowSlope) < 0.12 && highSlope > 0.04 && lowSlope > 0.04) {
+                patterns += "Восходящий канал"; score += 1
+            } else if(abs(highSlope-lowSlope) < 0.12 && highSlope < -0.04 && lowSlope < -0.04) {
+                patterns += "Нисходящий канал"; score -= 1
+            }
+            val peaks=recent.indices.filter { i -> i>0 && i<recent.lastIndex && recent[i].high>=recent[i-1].high && recent[i].high>=recent[i+1].high }
+            if(peaks.size>=3) {
+                val p=peaks.takeLast(3).map { recent[it].high }
+                if(p[1]>p[0]+tolerance && p[1]>p[2]+tolerance && abs(p[0]-p[2])<=tolerance*1.5) {
+                    patterns += "Голова и плечи"; score -= 3
+                }
+            }
+            val troughs=recent.indices.filter { i -> i>0 && i<recent.lastIndex && recent[i].low<=recent[i-1].low && recent[i].low<=recent[i+1].low }
+            if(troughs.size>=3) {
+                val p=troughs.takeLast(3).map { recent[it].low }
+                if(p[1]<p[0]-tolerance && p[1]<p[2]-tolerance && abs(p[0]-p[2])<=tolerance*1.5) {
+                    patterns += "Перевёрнутая голова и плечи"; score += 3
+                }
+            }
             if(last.close>resistance) { patterns+="Пробой сопротивления"; score+=2 }
             else if(last.close<support) { patterns+="Пробой поддержки"; score-=2 }
         }
@@ -63,7 +100,7 @@ internal object SetupScanner {
             (if(learned!=0) " • поправка обучения: "+learned else "")
         return Result(candidate,direction,score,confidence,distinct,regime,summary)
     }
-    private fun ema(v:List<Double>,period:Int):Double {
+    private fun slope(values:List<Double>):Double {\n        if(values.size<2) return 0.0\n        val n=values.size.toDouble(); val meanX=(n-1.0)/2.0; val meanY=values.average()\n        var numerator=0.0; var denominator=0.0\n        values.forEachIndexed { i,y -> val dx=i-meanX; numerator+=dx*(y-meanY); denominator+=dx*dx }\n        return if(denominator==0.0) 0.0 else numerator/denominator\n    }\n    private fun ema(v:List<Double>,period:Int):Double {
         if(v.isEmpty()) return 0.0
         val alpha=2.0/(period+1.0); var value=v.first()
         for(i in 1 until v.size) value=v[i]*alpha+value*(1.0-alpha)
