@@ -60,6 +60,7 @@ class CaptureService : Service() {
     @Volatile private var latestCandleData="Нет распознанных свечей"
     @Volatile private var latestScreenText=""
     @Volatile private var latestDetectedPair:String?=null
+    @Volatile private var lastPairDetectionAtMs=0L
     private val aiExecutor=Executors.newSingleThreadExecutor()
     private var forecastReceiverRegistered=false
     @Volatile private var autoSearchEnabled=false
@@ -155,10 +156,16 @@ class CaptureService : Service() {
                     }
                     // Re-read the broker header regularly; the old 60-frame interval
                     // left pair recognition stale for too long on slower devices.
-                    if(frameCount==1L || frameCount%20L==0L) {
+                    val pairNow = System.currentTimeMillis()
+                    if(lastPairDetectionAtMs==0L || pairNow-lastPairDetectionAtMs>=3000L) {
                         val recognizedText = recognizeScreenText(image)
-                        if (recognizedText.isNotBlank()) latestScreenText = recognizedText
-                        latestDetectedPair = PairCatalog.recognize(recognizedText)
+                        if (recognizedText.isNotBlank()) {
+                            latestScreenText = recognizedText
+                            latestDetectedPair = PairCatalog.recognize(recognizedText)
+                        } else {
+                            latestDetectedPair = null
+                        }
+                        lastPairDetectionAtMs = pairNow
                     }
                     val prefs=getSharedPreferences("binary_overlay",MODE_PRIVATE)
                     val pairAuto=prefs.getBoolean("pair_auto_detect",true)
@@ -284,7 +291,7 @@ class CaptureService : Service() {
         return Base64.encodeToString(output.toByteArray(),Base64.NO_WRAP)
     }
 
-    private fun scheduleNextAutoScan(){ if(autoSearchEnabled) autoHandler.postDelayed(autoRunnable,6000L) }
+    private fun scheduleNextAutoScan(){ if(autoSearchEnabled) autoHandler.postDelayed(autoRunnable,3000L) }
 
     private fun runForecast(force:Boolean=false){
         if(!forecastInProgress.compareAndSet(false,true)){ publishStatus("Анализ уже выполняется…"); return }
@@ -308,7 +315,7 @@ class CaptureService : Service() {
             // Раньше слабый локальный score полностью блокировал DeepSeek и скрывал
             // визуально заметные сетапы, которые локальный алгоритм не распознаёт.
             if(fingerprint==lastAutoFingerprint) {
-                publishStatus("АВТОПОИСК • кадр не изменился, повторный запрос пропущен\n"+local.summary+"\nСледующая проверка через 4 секунды")
+                publishStatus("АВТОПОИСК • кадр не изменился, повторный запрос пропущен\n"+local.summary+"\nСледующая проверка через 3 секунды")
                 forecastInProgress.set(false); scheduleNextAutoScan(); return
             }
             lastAutoFingerprint=fingerprint
@@ -329,11 +336,22 @@ class CaptureService : Service() {
                 }
                 val confidence=result.optInt("confidence",0).coerceIn(0,100)
                 val setup=result.optString("setup","Сетап не описан")
+                val fundamental=result.optString("fundamental","Недостаточно данных")
+                val marketPhase=result.optString("market_phase","Недостаточно данных")
+                val trendMomentum=result.optString("trend_momentum","Недостаточно данных")
+                val structureLevels=result.optString("structure_levels","Недостаточно данных")
+                val candleAction=result.optString("candle_price_action","Недостаточно данных")
+                val ruleFromKnowledge=result.optString("rule_from_knowledge","База знаний не подключена")
                 val entry=result.optString("entry_zone","не определена")
                 val expiry=result.optString("expiry","не определено")
                 val pairSeen=result.optString("pair_seen","UNKNOWN").trim().uppercase()
                 val tfSeen=result.optString("timeframe_seen",timeframe)
                 val quality=result.optString("data_quality","LIMITED").uppercase()
+                val newsStatus=result.optString("news_status","UNKNOWN").uppercase()
+                val confirmedBlocks=result.optJSONArray("confirmed_blocks")?.let { arr ->
+                    (0 until arr.length()).map { arr.optString(it).trim() }.filter { it.isNotBlank() }.toSet()
+                } ?: emptySet()
+                val trigger=result.optString("trigger","").trim()
                 val detectedPair=Regex("[A-Z]{3}/[A-Z]{3}").find(pairSeen.uppercase())?.value
                 val pairUnknown=detectedPair==null
                 val pairMismatch=pairUnknown || (ocrPair!=null && detectedPair!=ocrPair)
@@ -342,10 +360,19 @@ class CaptureService : Service() {
                 val timeframeMismatch=knownFrames.contains(normalizedTf) && normalizedTf!=timeframe.lowercase()
                 // Показываем направление и процент модели; пользователь сам решает, входить ли в сделку.
                 // Несовпадение пары/таймфрейма остаётся отдельным критическим предупреждением.
-                val blocked=pairMismatch || timeframeMismatch
-                val action=if(blocked || requestedAction=="WAIT" || (autoSearchEnabled && (confidence<70 || quality=="POOR"))) "WAIT" else requestedAction
-                val calibratedMovement=if(action=="BUY" || action=="SELL") OnlineOutcomeLearner.calibratedMovementPercent(this,action,confidence,local) else null
-                val calibrationText=if(calibratedMovement!=null) "ОЦЕНКА ДВИЖЕНИЯ ПО АВТООБУЧЕНИЮ: $calibratedMovement% (по ${OnlineOutcomeLearner.status(this)})" else OnlineOutcomeLearner.status(this)
+                val qualityGate=SignalQualityGate.evaluate(
+                    requestedAction=requestedAction,
+                    confidence=confidence,
+                    dataQuality=quality,
+                    pairVerified=!pairMismatch,
+                    timeframeVerified=!timeframeMismatch,
+                    newsStatus=newsStatus,
+                    confirmedBlocks=confirmedBlocks,
+                    trigger=trigger
+                )
+                val blocked=pairMismatch || timeframeMismatch || !qualityGate.allowed
+                val action=if(blocked || requestedAction=="WAIT") "WAIT" else requestedAction
+                val calibrationText="Экспериментальная статистика: ${OnlineOutcomeLearner.status(this)}"
                 if(action=="BUY" || action=="SELL") OnlineOutcomeLearner.arm(this,action,confidence,local,timeframe,expiry,candleData)
                 if(detectedPair!=null && pairAuto) prefs.edit().putString("selected_pair",detectedPair).apply()
                 getSharedPreferences("binary_overlay",MODE_PRIVATE).edit().putString("last_signal_direction",action).putLong("last_signal_at",System.currentTimeMillis()).apply()
@@ -353,6 +380,10 @@ class CaptureService : Service() {
                 val warnings=buildList {
                     if(pairUnknown) add("НЕ УДАЛОСЬ НАДЁЖНО ПРОЧИТАТЬ ВАЛЮТНУЮ ПАРУ — сигнал заблокирован") else if(pairMismatch) add("ВНИМАНИЕ: на экране другая пара ($detectedPair)")
                     if(timeframeMismatch) add("ВНИМАНИЕ: на экране другой таймфрейм ($tfSeen)")
+                    if(newsStatus=="BLOCKED") add("ОПАСНО: новостной шум, вход запрещён")
+                    else if(newsStatus!="CLEAR") add("НОВОСТНОЙ КАЛЕНДАРЬ НЕ ПОДКЛЮЧЁН — фундаментальный фильтр не пройден")
+                    if(confirmedBlocks.size<2) add("МЕНЬШЕ ДВУХ НЕЗАВИСИМЫХ БЛОКОВ ПОДТВЕРЖДЕНИЯ")
+                    if(trigger.isBlank() || trigger.equals("нет",true)) add("НЕТ ЧЁТКОГО ТРИГГЕРА ВХОДА")
                     if(quality=="POOR") add("НИЗКОЕ КАЧЕСТВО ГРАФИКА — оценка может быть ненадёжной")
                     else if(quality=="LIMITED") add("ОГРАНИЧЕННОЕ КАЧЕСТВО ДАННЫХ")
                     if(confidence<65) add("НИЗКАЯ УВЕРЕННОСТЬ МОДЕЛИ — оцени риск самостоятельно")
@@ -375,13 +406,13 @@ class CaptureService : Service() {
                 }.orEmpty().ifBlank { "Другие сценарии не подтверждены" }
                 val nextScanNote = if(autoSearchEnabled && (action=="WAIT" || confidence<70 || quality=="POOR"))
                     "\nАВТОПОИСК ПРОДОЛЖАЕТСЯ • следующая проверка через 4 секунды" else ""
-                publishStatus("$label • $pairSeen • $tfSeen\nУВЕРЕННОСТЬ МОДЕЛИ: $confidence% (не статистическая вероятность)\n$calibrationText\nВход: $entry • Экспирация: $expiry\n$setup\nСЦЕНАРИИ (до 3):\n$candidateText\n$blockReason\nПричины: $reasons\nОтмена: $invalid\nКачество данных: $quality$nextScanNote")
+                publishStatus("$label • $pairSeen • $tfSeen\nФУНДАМЕНТ / ФОН: $fundamental • $marketPhase\nТЕХНИКА: $trendMomentum\nГЕОМЕТРИЯ И СВЕЧИ: $structureLevels • $candleAction\nПРАВИЛО ИЗ БАЗЫ: $ruleFromKnowledge\nУВЕРЕННОСТЬ МОДЕЛИ: $confidence% (не статистическая вероятность)\n$calibrationText\nТриггер: $trigger • Вход: $entry • Экспирация: $expiry\n$setup\nСЦЕНАРИИ (до 3):\n$candidateText\n$blockReason\nПричины: $reasons\nОтмена: $invalid\nКачество данных: $quality$nextScanNote")
                 if(autoSearchEnabled && (action=="WAIT" || confidence<70 || quality=="POOR")) {
                     scheduleNextAutoScan()
                 } else if(autoSearchEnabled && (action=="BUY" || action=="SELL")) {
                     // Keep scanning after a candidate: one signal must not end the search
                     // for other independent setups on later candles.
-                    publishStatus("$label • КАНДИДАТ НАЙДЕН • поиск продолжается\\n$pairSeen • $tfSeen\\nУВЕРЕННОСТЬ МОДЕЛИ: $confidence%\\n$calibrationText\\n$entry • $expiry\\n$setup\\nСЦЕНАРИИ (до 3):\\n$candidateText\\n$blockReason\\nСледующая проверка через 6 секунд")
+                    publishStatus("$label • КАНДИДАТ НАЙДЕН • поиск продолжается\\n$pairSeen • $tfSeen\\nУВЕРЕННОСТЬ МОДЕЛИ: $confidence%\\n$calibrationText\\n$entry • $expiry\\n$setup\\nСЦЕНАРИИ (до 3):\\n$candidateText\\n$blockReason\\nСледующая проверка через 3 секунды")
                     scheduleNextAutoScan()
                 }
             }catch(e:Exception){
