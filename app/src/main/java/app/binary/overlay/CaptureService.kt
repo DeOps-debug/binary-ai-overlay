@@ -30,6 +30,7 @@ import android.os.IBinder
 import android.util.Base64
 import android.util.DisplayMetrics
 import android.view.WindowManager
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.Executors
@@ -327,7 +328,28 @@ class CaptureService : Service() {
         aiExecutor.execute{
             try{
                 publishStatus("DeepSeek Vision анализирует $pair • $timeframe…")
-                val result=DeepSeekClient.forecast(key,pair,timeframe,enrichedCandleData,latestScreenText,full,image)
+                val newsFeedVerified = prefs.getBoolean("news_calendar_verified", false)
+                val newsEvents = prefs.getString("news_events_json", null)?.let { raw ->
+                    try {
+                        val array = JSONArray(raw)
+                        (0 until array.length()).map { array.optString(it) }.filter { it.isNotBlank() }
+                    } catch (_: Exception) { emptyList() }
+                } ?: emptyList()
+                val volatilityAtrPercent = if (prefs.contains("volatility_atr_percent")) {
+                    prefs.getFloat("volatility_atr_percent", Float.NaN).takeIf { it.isFinite() }?.toDouble()
+                } else null
+                val result = FourAgentDeepSeekEngine.analyze(
+                    apiKey = key,
+                    pair = pair,
+                    timeframe = timeframe,
+                    candleData = enrichedCandleData,
+                    screenText = latestScreenText,
+                    headerBase64 = full,
+                    chartBase64 = image,
+                    newsFeedVerified = newsFeedVerified,
+                    newsEvents = newsEvents,
+                    volatilityAtrPercent = volatilityAtrPercent
+                ).json
                 val rawAction=result.optString("action","WAIT").trim().uppercase()
                 val requestedAction=when {
                     rawAction == "BUY" || rawAction.contains("CALL") || rawAction.contains("ВВЕРХ") || rawAction.contains("ПОКУП") -> "BUY"
@@ -347,7 +369,7 @@ class CaptureService : Service() {
                 val pairSeen=result.optString("pair_seen","UNKNOWN").trim().uppercase()
                 val tfSeen=result.optString("timeframe_seen",timeframe)
                 val quality=result.optString("data_quality","LIMITED").uppercase()
-                val newsStatus=result.optString("news_status","UNKNOWN").uppercase()
+                val newsStatus=result.optString("news_status","UNKNOWN").uppercase()\n                val agent2Status=result.optString("agent2_status","BLOCK").uppercase()\n                val agent3Risk=result.optBoolean("agent3_material_risk",true)\n                val agentsLog=result.optString("agents_log","Лог агентов отсутствует")
                 val confirmedBlocks=result.optJSONArray("confirmed_blocks")?.let { arr ->
                     (0 until arr.length()).map { arr.optString(it).trim() }.filter { it.isNotBlank() }.toSet()
                 } ?: emptySet()
@@ -370,7 +392,7 @@ class CaptureService : Service() {
                     confirmedBlocks=confirmedBlocks,
                     trigger=trigger
                 )
-                val blocked=pairMismatch || timeframeMismatch || !qualityGate.allowed
+                val blocked=pairMismatch || timeframeMismatch || !qualityGate.allowed || agent2Status!="CLEAR" || agent3Risk
                 val action=if(blocked || requestedAction=="WAIT") "WAIT" else requestedAction
                 val calibrationText="Экспериментальная статистика: ${OnlineOutcomeLearner.status(this)}"
                 if(action=="BUY" || action=="SELL") OnlineOutcomeLearner.arm(this,action,confidence,local,timeframe,expiry,candleData)
@@ -380,7 +402,7 @@ class CaptureService : Service() {
                 val warnings=buildList {
                     if(pairUnknown) add("НЕ УДАЛОСЬ НАДЁЖНО ПРОЧИТАТЬ ВАЛЮТНУЮ ПАРУ — сигнал заблокирован") else if(pairMismatch) add("ВНИМАНИЕ: на экране другая пара ($detectedPair)")
                     if(timeframeMismatch) add("ВНИМАНИЕ: на экране другой таймфрейм ($tfSeen)")
-                    if(newsStatus=="BLOCKED") add("ОПАСНО: новостной шум, вход запрещён")
+                    if(agent2Status!="CLEAR" || newsStatus=="BLOCKED") add("АГЕНТ 2: новостной/волатильностный фильтр заблокировал вход")\n                    if(agent3Risk) add("АГЕНТ 3: скептик обнаружил существенный риск")
                     else if(newsStatus!="CLEAR") add("НОВОСТНОЙ КАЛЕНДАРЬ НЕ ПОДКЛЮЧЁН — фундаментальный фильтр не пройден")
                     if(confirmedBlocks.size<2) add("МЕНЬШЕ ДВУХ НЕЗАВИСИМЫХ БЛОКОВ ПОДТВЕРЖДЕНИЯ")
                     if(trigger.isBlank() || trigger.equals("нет",true)) add("НЕТ ЧЁТКОГО ТРИГГЕРА ВХОДА")
