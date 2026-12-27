@@ -1,5 +1,7 @@
 name: Android debug APK
 on:
+  pull_request:
+    branches: [ v5-development ]
   push:
     branches: [ main, ai-vision-learning, v5-development ]
   workflow_dispatch:
