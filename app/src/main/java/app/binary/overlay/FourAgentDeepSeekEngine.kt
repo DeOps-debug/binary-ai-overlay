@@ -70,6 +70,44 @@ SKIP при явном BLOCK от Агента 2, HIGH material_risk от Аге
         val a4 = request(apiKey, a4Prompt, stage4.toString(), null, null, 650)
         val out = JSONObject(a4.toString())
 
+        // Recover omitted judge fields from the two independent analyses instead of
+        // silently turning an otherwise supported setup into WAIT.
+        val judgeSignal = out.optString("signal", "SKIP").uppercase()
+        out.put("action", when (judgeSignal) { "UP" -> "BUY"; "DOWN" -> "SELL"; else -> "WAIT" })
+        val trigger = out.optString("trigger", "").trim().ifBlank {
+            a1.optString("trigger", "").trim().ifBlank { a2.optString("trigger", "").trim() }
+        }
+        out.put("trigger", trigger)
+        if (out.optString("entry_zone", "").isBlank() || out.optString("entry_zone", "").equals("не определено", true)) {
+            val figureEntry = a2.optString("entry_zone", "").trim()
+            val technicalLevel = a1.optString("levels", "").trim()
+            out.put("entry_zone", figureEntry.ifBlank { technicalLevel.ifBlank { "После подтверждения триггера; точная цена на скриншоте не определена" } })
+        }
+        if (out.optString("pair_seen", "UNKNOWN").equals("UNKNOWN", true)) out.put("pair_seen", pair)
+        if (out.optString("timeframe_seen", "").isBlank()) out.put("timeframe_seen", timeframe)
+
+        val evidenceBlocks = out.optJSONArray("confirmed_blocks") ?: JSONArray()
+        if (evidenceBlocks.length() == 0) {
+            val a1Direction = a1.optString("direction", "NONE").uppercase()
+            val a1Evidence = a1.optJSONArray("evidence")
+            if ((a1Direction == "UP" || a1Direction == "DOWN") && a1Evidence != null && a1Evidence.length() > 0) {
+                evidenceBlocks.put("trend_momentum")
+            }
+            val candleSignal = a1.optString("candle_signal", "").trim()
+            if (candleSignal.isNotBlank() && !candleSignal.equals("нет", true) && !candleSignal.equals("NONE", true)) {
+                evidenceBlocks.put("candle_price_action")
+            }
+            val levels = a1.optString("levels", "").trim()
+            if (levels.isNotBlank() && !levels.equals("нет", true) && !levels.equals("не определено", true)) {
+                evidenceBlocks.put("structure_levels")
+            }
+            if (a2.optString("stage", "NONE").equals("CONFIRMED", true) &&
+                !a2.optString("category", "NONE").equals("NONE", true)) {
+                evidenceBlocks.put("structure_levels")
+            }
+            out.put("confirmed_blocks", evidenceBlocks)
+        }
+
         val figureStatus = a2.optString("status", "CLEAR").uppercase().let { if (it == "BLOCK") "BLOCK" else "CLEAR" }
         val effectiveAgent2Status = if (calendarBlocked) "BLOCK" else if (!otcMode && !newsFeedVerified) "BLOCK" else figureStatus
         val skepticRisk = a3.optBoolean("material_risk", false) && a3.optString("risk_level", "MEDIUM").uppercase() == "HIGH"
@@ -98,7 +136,7 @@ SKIP при явном BLOCK от Агента 2, HIGH material_risk от Аге
         val a4Log = "А4: " + out.optString("signal", "SKIP") + " — " + out.optString("reason", "нет вывода")
         out.put("agent2_status", effectiveAgent2Status)
             .put("agent2_news_check", if (otcMode) "NOT_APPLICABLE" else if (!newsFeedVerified) "UNKNOWN" else a2.optString("news_check", "UNKNOWN"))
-            .put("news_status", if (otcMode && effectiveAgent2Status == "CLEAR") "CLEAR" else out.optString("news_status", "UNKNOWN"))
+            .put("news_status", when { otcMode -> "CLEAR"; calendarBlocked -> "BLOCKED"; newsFeedVerified -> "CLEAR"; else -> "UNKNOWN" })
             .put("agent2_reason", a2.optString("reason", "Нет данных"))
             .put("agent3_material_risk", skepticRisk)
             .put("agent3_risks", a3.optJSONArray("risks") ?: JSONArray())
