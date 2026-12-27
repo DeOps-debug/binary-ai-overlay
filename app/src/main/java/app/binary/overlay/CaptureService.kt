@@ -10,6 +10,12 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
+import com.google.android.gms.tasks.Tasks
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions
+import java.util.Locale
+import java.util.concurrent.TimeUnit
 import android.graphics.PixelFormat
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
@@ -52,6 +58,8 @@ class CaptureService : Service() {
     @Volatile private var latestImageBase64:String?=null
     @Volatile private var latestFullScreenBase64:String?=null
     @Volatile private var latestCandleData="Нет распознанных свечей"
+    @Volatile private var latestScreenText=""
+    @Volatile private var latestDetectedPair:String?=null
     private val aiExecutor=Executors.newSingleThreadExecutor()
     private var forecastReceiverRegistered=false
     @Volatile private var autoSearchEnabled=false
@@ -115,7 +123,9 @@ class CaptureService : Service() {
                     latestCandleData=summary.candleData
                     latestImageBase64=makeChartImage(image)
                     latestFullScreenBase64=makeFullScreenImage(image)
-                    val pair=getSharedPreferences("binary_overlay",MODE_PRIVATE).getString("selected_pair","EUR/USD")
+                    latestScreenText=recognizeScreenText(image)
+                    latestDetectedPair=extractCurrencyPair(latestScreenText) ?: latestDetectedPair
+                    val pair=latestDetectedPair ?:getSharedPreferences("binary_overlay",MODE_PRIVATE).getString("selected_pair","EUR/USD")
                     val tf=getSharedPreferences("binary_overlay",MODE_PRIVATE).getString("selected_timeframe","1m")
                     publishStatus("График готов • $pair • $tf • обнаружено свечей: ${summary.candles} • нажми ПРОГНОЗИРОВАТЬ")
                 }
@@ -124,6 +134,41 @@ class CaptureService : Service() {
         },workerHandler)
         virtualDisplay=projection!!.createVirtualDisplay("BinaryAiOverlayCapture",width,height,metrics.densityDpi,
             DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,imageReader!!.surface,null,workerHandler)
+    }
+
+    private fun recognizeScreenText(image:Image):String {
+        val plane=image.planes[0]; val buffer=plane.buffer
+        val width=image.width; val height=image.height; val pixels=IntArray(width*height)
+        for(y in 0 until height) for(x in 0 until width) {
+            val index=y*plane.rowStride+x*plane.pixelStride
+            if(index+2<buffer.limit()) {
+                val red=buffer.get(index).toInt() and 255
+                val green=buffer.get(index+1).toInt() and 255
+                val blue=buffer.get(index+2).toInt() and 255
+                val alpha=if(plane.pixelStride>=4) buffer.get(index+3).toInt() and 255 else 255
+                pixels[y*width+x]=(alpha shl 24) or (red shl 16) or (green shl 8) or blue
+            }
+        }
+        var bitmap=Bitmap.createBitmap(pixels,width,height,Bitmap.Config.ARGB_8888)
+        if(max(bitmap.width,bitmap.height)>1800) {
+            val scale=1800f/max(bitmap.width,bitmap.height)
+            val scaled=Bitmap.createScaledBitmap(bitmap,(bitmap.width*scale).toInt().coerceAtLeast(1),(bitmap.height*scale).toInt().coerceAtLeast(1),true)
+            bitmap.recycle(); bitmap=scaled
+        }
+        return try {
+            val recognizer=TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+            try { Tasks.await(recognizer.process(InputImage.fromBitmap(bitmap,0)),5,TimeUnit.SECONDS).text }
+            finally { recognizer.close() }
+        } catch (_:Exception) { "" }
+        finally { bitmap.recycle() }
+    }
+
+    private fun extractCurrencyPair(raw:String):String? {
+        val text=raw.uppercase(Locale.US)
+        val spaced=Regex("""\b(EUR|USD|GBP|JPY|CHF|AUD|CAD|NZD)\s*[/\- ]\s*(EUR|USD|GBP|JPY|CHF|AUD|CAD|NZD)\b""").find(text)
+        if(spaced!=null && spaced.groupValues[1]!=spaced.groupValues[2]) return "${spaced.groupValues[1]}/${spaced.groupValues[2]}"
+        val compact=Regex("""\b(EURUSD|GBPUSD|USDJPY|USDCHF|AUDUSD|USDCAD|NZDUSD|EURGBP|EURJPY|GBPJPY|EURCHF|EURAUD|GBPAUD|AUDJPY|AUDCAD|CADJPY|CHFJPY|NZDJPY|EURCAD|EURNZD|GBPCAD|GBPCHF|AUDNZD|NZDCAD|CADCHF|AUDCHF|NZDCHF)\b""").find(text)?.value ?: return null
+        return compact.substring(0,3)+"/"+compact.substring(3,6)
     }
 
     private fun makeFullScreenImage(image:Image):String{
@@ -196,13 +241,15 @@ class CaptureService : Service() {
         val full=latestFullScreenBase64
         if(image.isNullOrBlank() || full.isNullOrBlank()){forecastInProgress.set(false); scheduleNextAutoScan(); publishStatus("Пока нет снимка графика. Подожди несколько секунд после запуска захвата.");return}
         val prefs=getSharedPreferences("binary_overlay",MODE_PRIVATE)
-        val pair=prefs.getString("selected_pair","EUR/USD")?:"EUR/USD"
+        val selectedPair=prefs.getString("selected_pair","EUR/USD")?:"EUR/USD"
+        val ocrPair=latestDetectedPair
+        val pair=ocrPair ?: selectedPair
         val timeframe=prefs.getString("selected_timeframe","1m")?:"1m"
         val candleData=latestCandleData
         aiExecutor.execute{
             try{
                 publishStatus("DeepSeek Vision анализирует $pair • $timeframe…")
-                val result=DeepSeekClient.forecast(key,pair,timeframe,candleData,full,image)
+                val result=DeepSeekClient.forecast(key,pair,timeframe,candleData,latestScreenText,full,image)
                 val rawAction=result.optString("action","WAIT").trim().uppercase()
                 val requestedAction=when {
                     rawAction == "BUY" || rawAction.contains("CALL") || rawAction.contains("ВВЕРХ") || rawAction.contains("ПОКУП") -> "BUY"
@@ -218,14 +265,15 @@ class CaptureService : Service() {
                 val quality=result.optString("data_quality","LIMITED").uppercase()
                 val detectedPair=Regex("[A-Z]{3}/[A-Z]{3}").find(pairSeen.uppercase())?.value
                 val pairUnknown=detectedPair==null
-                val pairMismatch=pairUnknown || detectedPair!=pair.uppercase()
+                val pairMismatch=pairUnknown || (ocrPair!=null && detectedPair!=ocrPair)
                 val normalizedTf=tfSeen.lowercase().replace(" ","")
                 val knownFrames=listOf("5s","15s","30s","1m","5m","15m","30m","1h","4h")
                 val timeframeMismatch=knownFrames.contains(normalizedTf) && normalizedTf!=timeframe.lowercase()
                 // Показываем направление и процент модели; пользователь сам решает, входить ли в сделку.
                 // Несовпадение пары/таймфрейма остаётся отдельным критическим предупреждением.
                 val blocked=pairMismatch || timeframeMismatch
-                val action=if(blocked) "WAIT" else requestedAction
+                val action=if(blocked || requestedAction=="WAIT" || (autoSearchEnabled && (confidence<70 || quality=="POOR"))) "WAIT" else requestedAction
+                if(detectedPair!=null) getSharedPreferences("binary_overlay",MODE_PRIVATE).edit().putString("selected_pair",detectedPair).apply()
                 val label=when(action){"BUY"->"ПОКУПКА / ВВЕРХ";"SELL"->"ПРОДАЖА / ВНИЗ";else->"НЕТ СДЕЛКИ"}
                 val warnings=buildList {
                     if(pairUnknown) add("НЕ УДАЛОСЬ НАДЁЖНО ПРОЧИТАТЬ ВАЛЮТНУЮ ПАРУ — сигнал заблокирован") else if(pairMismatch) add("ВНИМАНИЕ: на экране другая пара ($detectedPair)")
@@ -239,7 +287,7 @@ class CaptureService : Service() {
                 val invalid=result.optJSONArray("invalidations")?.let{arr->(0 until arr.length()).joinToString("; "){arr.optString(it)}}?:""
                 publishStatus("$label • $pairSeen • $tfSeen\nУВЕРЕННОСТЬ МОДЕЛИ: $confidence% (не статистическая вероятность)\nВход: $entry • Экспирация: $expiry\n$setup\n$blockReason\nПричины: $reasons\nОтмена: $invalid\nКачество данных: $quality")
                 if(autoSearchEnabled && (action=="WAIT" || confidence<70 || quality=="POOR")){ publishStatus("АВТОПОИСК • подходящей точки пока нет\nСледующая проверка через 20 секунд\n$pairSeen • $tfSeen\nУверенность последней оценки: $confidence%") ; scheduleNextAutoScan() }
-                else if(autoSearchEnabled && (action=="BUY" || action=="SELL")){ autoSearchEnabled=false; autoHandler.removeCallbacks(autoRunnable); publishStatus("ТОЧКА ВХОДА НАЙДЕНА • автопоиск остановлен\n$label • $pairSeen • $tfSeen\nУВЕРЕННОСТЬ МОДЕЛИ: $confidence%\n$entry • $expiry\n$setup\n$blockReason") }
+                else if(autoSearchEnabled && (action=="BUY" || action=="SELL")){ autoSearchEnabled=false; autoHandler.removeCallbacks(autoRunnable); publishStatus("$label • ТОЧКА ВХОДА НАЙДЕНА • автопоиск остановлен\n$pairSeen • $tfSeen\nУВЕРЕННОСТЬ МОДЕЛИ: $confidence%\n$entry • $expiry\n$setup\n$blockReason") }
             }catch(e:Exception){
                 val diagnostic = "ОШИБКА ПРОГНОЗА: " + (e.message ?: e.javaClass.simpleName)
                 getSharedPreferences("binary_overlay", MODE_PRIVATE).edit()
