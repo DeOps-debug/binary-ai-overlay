@@ -30,7 +30,7 @@ internal object FourAgentOpenRouterEngine {
 """.trimIndent()
 
     private val a4Prompt = """
-Ты Агент 4 — главный судья. Ты получаешь единый журнал обсуждения и обязан согласовать позиции всех трёх агентов. Изучи исходные данные и независимые выводы: Агент 1 — техническая структура/свечи/уровни; Агент 2 — графические фигуры и их стадия; Агент 3 — контрразведка рисков. Финал UP, DOWN или SKIP.
+Ты Агент 4 — главный судья. Ты получаешь единый журнал обсуждения и обязан согласовать позиции всех трёх агентов. Самостоятельно перепроверь исходный график на изображении, затем сравни его с отчётами. Изучи исходные данные и независимые выводы: Агент 1 — техническая структура/свечи/уровни; Агент 2 — графические фигуры и их стадия; Агент 3 — контрразведка рисков. Финал UP, DOWN или SKIP.
 Сопоставляй технический анализ и фигуру: если оба указывают в одну сторону и есть подтверждённый триггер (закрытие за границей фигуры либо ретест), сформируй точку входа. Учитывай фигуры разворота (голова и плечи, двойная/тройная вершина/дно, бриллиант), продолжения (флаг, вымпел, восходящий/нисходящий треугольник, клин) и двусторонние (симметричный треугольник, прямоугольник): для двусторонних направление только после пробоя. Не считай FORMING сигналом.
 SKIP при явном BLOCK от Агента 2, HIGH material_risk от Агента 3, POOR изображении, конфликте направлений или отсутствии триггера. LIMITED не запрещает сигнал: снизь уверенность. Отсутствие распознанной фигуры само по себе не запрещает технический сетап по тренду, уровням и свечному подтверждению. Не завышай уверенность. Это оценка качества сетапа, не вероятность выигрыша.
 Верни только JSON:
@@ -61,9 +61,9 @@ SKIP при явном BLOCK от Агента 2, HIGH material_risk от Аге
         val a1 = a1Future.get(24, TimeUnit.SECONDS)
         val a2 = a2Future.get(24, TimeUnit.SECONDS)
         val stage3 = JSONObject().put("market", market).put("agent1", a1).put("agent2", a2)
-        val a3 = request(apiKey, model, a3Prompt, stage3.toString(), null, null, 320)
+        val a3 = request(apiKey, model, a3Prompt, stage3.toString(), headerBase64, chartBase64, 420)
         val stage4 = JSONObject().put("market", market).put("agent1", a1).put("agent2", a2).put("agent3", a3)
-        val a4 = request(apiKey, model, a4Prompt, stage4.toString(), null, null, 650)
+        val a4 = request(apiKey, model, a4Prompt, stage4.toString(), headerBase64, chartBase64, 800)
         val out = JSONObject(a4.toString())
 
         // Recover omitted judge fields from the two independent analyses instead of
@@ -137,6 +137,8 @@ SKIP при явном BLOCK от Агента 2, HIGH material_risk от Аге
             chartBase64 = chartBase64,
             maxTokens = maxTokens
         )
-        return JSONObject(response.optString("content"))
+        val raw = response.optString("content").trim()
+        val jsonText = raw.removePrefix("```json").removePrefix("```").removeSuffix("```").trim()
+        return JSONObject(jsonText)
     }
 }
