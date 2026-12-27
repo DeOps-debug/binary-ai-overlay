@@ -12,104 +12,135 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
+import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
 
 class OverlayService : Service() {
-    private lateinit var windowManager: WindowManager
+    companion object {
+        val PAIRS = listOf("EUR/USD","GBP/USD","USD/JPY","USD/CHF","AUD/USD","USD/CAD","NZD/USD","EUR/GBP","EUR/JPY","GBP/JPY")
+        val FRAMES = listOf("5s","15s","30s","1m","5m","15m","30m","1h","4h")
+        const val ACTION_FORECAST = "app.binary.overlay.FORECAST"
+    }
+    private lateinit var wm: WindowManager
     private var panel: View? = null
     private lateinit var params: WindowManager.LayoutParams
     private var statusView: TextView? = null
-    private var receiverRegistered = false
+    private var pairView: TextView? = null
+    private var pairIndex = 0
+    private var frameIndex = 3
+    private var registered = false
 
     private val statusReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (intent?.action != CaptureService.ACTION_CAPTURE_STATUS) return
-            val status = intent.getStringExtra(CaptureService.EXTRA_STATUS) ?: return
-            statusView?.text = status
+            statusView?.text = intent.getStringExtra(CaptureService.EXTRA_STATUS) ?: return
         }
     }
 
     override fun onCreate() {
         super.onCreate()
-        windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
-        val content = LinearLayout(this).apply {
+        wm = getSystemService(WINDOW_SERVICE) as WindowManager
+        val prefs = getSharedPreferences("binary_overlay", MODE_PRIVATE)
+        pairIndex = PAIRS.indexOf(prefs.getString("selected_pair","EUR/USD")).coerceAtLeast(0)
+        frameIndex = FRAMES.indexOf(prefs.getString("selected_timeframe","1m")).coerceAtLeast(0)
+
+        val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(18, 14, 18, 14)
-            setBackgroundColor(0xEE142033.toInt())
+            setPadding(16, 12, 16, 12)
+            setBackgroundColor(0xF018263A.toInt())
         }
-        content.addView(TextView(this).apply {
-            text = "BINARY AI  •  DEMO"
+        val header = TextView(this).apply {
+            text = "BINARY AI • DEMO  ⠿"
             textSize = 14f
             setTextColor(0xFF72E0B2.toInt())
+            setPadding(0,0,0,8)
+            setOnTouchListener(DragTouchListener())
+        }
+        root.addView(header)
+        pairView = TextView(this).apply {
+            textSize = 16f
+            setTextColor(0xFFFFFFFF.toInt())
+            setPadding(0,4,0,8)
+        }
+        root.addView(pairView)
+        val selectors = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        selectors.addView(Button(this).apply {
+            text = "Пара"
+            setOnClickListener { pairIndex=(pairIndex+1)%PAIRS.size; saveSelection(); updatePairLabel() }
+        }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        selectors.addView(Button(this).apply {
+            text = "ТФ"
+            setOnClickListener { frameIndex=(frameIndex+1)%FRAMES.size; saveSelection(); updatePairLabel() }
+        }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        root.addView(selectors)
+        root.addView(Button(this).apply {
+            text = "ПРОГНОЗИРОВАТЬ • DeepSeek"
+            setOnClickListener {
+                val key = SecureKeyStore.read(this@OverlayService)
+                if (key.isNullOrBlank()) {
+                    statusView?.text = "Сначала добавь DeepSeek API-ключ в настройках приложения"
+                } else {
+                    statusView?.text = "DeepSeek анализирует график…"
+                    sendBroadcast(Intent(ACTION_FORECAST).setPackage(packageName))
+                }
+            }
         })
         statusView = TextView(this).apply {
-            text = "Ожидание анализа графика…\nВыбери валютную пару и таймфрейм в Pocket Option"
-            textSize = 13f
+            text = "Ожидание графика. Выбери пару и таймфрейм."
+            textSize = 12f
             setTextColor(0xFFFFFFFF.toInt())
-            setPadding(0, 10, 0, 8)
+            setPadding(0,8,0,8)
         }
-        content.addView(statusView)
-        content.addView(TextView(this).apply {
+        root.addView(statusView)
+        root.addView(TextView(this).apply {
             text = "× Закрыть"
             textSize = 12f
             setTextColor(0xFFFFB4AB.toInt())
             setOnClickListener { stopSelf() }
         })
         params = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         ).apply { gravity = Gravity.TOP or Gravity.END; x = 20; y = 180 }
-        content.setOnTouchListener(DragTouchListener())
-        panel = content
-        windowManager.addView(content, params)
+        panel = root
+        wm.addView(root, params)
+        updatePairLabel()
 
         val filter = IntentFilter(CaptureService.ACTION_CAPTURE_STATUS)
-        if (Build.VERSION.SDK_INT >= 33) {
-            registerReceiver(statusReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
-        } else {
-            @Suppress("DEPRECATION")
-            registerReceiver(statusReceiver, filter)
-        }
-        receiverRegistered = true
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(statusReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        else { @Suppress("DEPRECATION") registerReceiver(statusReceiver, filter) }
+        registered = true
+    }
+
+    private fun updatePairLabel() {
+        pairView?.text = "АКТИВ: ${PAIRS[pairIndex]}   •   ТФ: ${FRAMES[frameIndex]}"
+    }
+
+    private fun saveSelection() {
+        getSharedPreferences("binary_overlay", MODE_PRIVATE).edit()
+            .putString("selected_pair", PAIRS[pairIndex])
+            .putString("selected_timeframe", FRAMES[frameIndex]).apply()
     }
 
     private inner class DragTouchListener : View.OnTouchListener {
-        private var startX = 0
-        private var startY = 0
-        private var touchX = 0f
-        private var touchY = 0f
-        override fun onTouch(v: View, event: MotionEvent): Boolean {
-            when (event.action) {
-                MotionEvent.ACTION_DOWN -> {
-                    startX = params.x; startY = params.y
-                    touchX = event.rawX; touchY = event.rawY
-                    return true
-                }
-                MotionEvent.ACTION_MOVE -> {
-                    params.x = startX - (event.rawX - touchX).toInt()
-                    params.y = startY + (event.rawY - touchY).toInt()
-                    panel?.let { windowManager.updateViewLayout(it, params) }
-                    return true
-                }
+        private var sx=0; private var sy=0; private var tx=0f; private var ty=0f
+        override fun onTouch(v: View, e: MotionEvent): Boolean {
+            when(e.action) {
+                MotionEvent.ACTION_DOWN -> { sx=params.x; sy=params.y; tx=e.rawX; ty=e.rawY; return true }
+                MotionEvent.ACTION_MOVE -> { params.x=sx-(e.rawX-tx).toInt(); params.y=sy+(e.rawY-ty).toInt(); panel?.let{wm.updateViewLayout(it,params)}; return true }
+                MotionEvent.ACTION_UP -> return true
             }
             return false
         }
     }
 
     override fun onDestroy() {
-        if (receiverRegistered) {
-            unregisterReceiver(statusReceiver)
-            receiverRegistered = false
-        }
-        panel?.let { windowManager.removeView(it) }
-        panel = null
-        statusView = null
+        if (registered) { unregisterReceiver(statusReceiver); registered=false }
+        panel?.let { wm.removeView(it) }; panel=null; statusView=null
         super.onDestroy()
     }
-
     override fun onBind(intent: Intent?): IBinder? = null
 }
