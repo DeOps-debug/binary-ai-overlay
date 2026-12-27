@@ -6,6 +6,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.graphics.BitmapFactory
 import android.graphics.PixelFormat
 import android.os.Build
 import android.os.IBinder
@@ -14,6 +15,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.widget.Button
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 
@@ -33,12 +35,14 @@ class OverlayService : Service() {
     private var frameIndex = 3
     private var pairButton: Button? = null
     private var frameButton: Button? = null
+    private var learningView: TextView? = null
     private var registered = false
 
     private val statusReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (intent?.action != CaptureService.ACTION_CAPTURE_STATUS) return
             val message = intent.getStringExtra(CaptureService.EXTRA_STATUS) ?: return
+            learningView?.text = OnlineOutcomeLearner.status(this@OverlayService)
             val recognizedPair=Regex("[A-Z]{3}/[A-Z]{3}").find(message)?.value
             if(recognizedPair!=null) {
                 val knownIndex=PAIRS.indexOf(recognizedPair)
@@ -122,6 +126,10 @@ class OverlayService : Service() {
             setOnClickListener { sendBroadcast(Intent(CaptureService.ACTION_AUTO_STOP).setPackage(packageName)) }
         })
         root.addView(Button(this).apply {
+            text = "ПОКАЗАТЬ РАЗМЕТКУ ГРАФИКА"
+            setOnClickListener { showAnnotation() }
+        })
+        root.addView(Button(this).apply {
             text = "ПРОГНОЗИРОВАТЬ • DeepSeek"
             setOnClickListener {
                 val key = SecureKeyStore.read(this@OverlayService)
@@ -149,28 +157,13 @@ class OverlayService : Service() {
             setPadding(0,8,0,8)
         }
         root.addView(statusView)
-        root.addView(TextView(this).apply {
-            text = "ОБУЧЕНИЕ: после окончания экспирации отметь результат последнего сигнала"
-            textSize = 11f; setTextColor(0xFFB8C7D9.toInt()); setPadding(0,6,0,2)
-        })
-        val feedbackRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        feedbackRow.addView(Button(this).apply {
-            text = "✓ УСПЕХ"
-            setOnClickListener {
-                val pattern = getSharedPreferences("binary_overlay", MODE_PRIVATE).getString("last_setup_patterns", "Без названия") ?: "Без названия"
-                PatternLearning.record(this@OverlayService, pattern, true)
-                statusView?.text = "Результат записан для обучения: "+pattern+"\n"+PatternLearning.stats(this@OverlayService, pattern)
-            }
-        }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        feedbackRow.addView(Button(this).apply {
-            text = "✕ ОШИБКА"
-            setOnClickListener {
-                val pattern = getSharedPreferences("binary_overlay", MODE_PRIVATE).getString("last_setup_patterns", "Без названия") ?: "Без названия"
-                PatternLearning.record(this@OverlayService, pattern, false)
-                statusView?.text = "Результат записан для обучения: "+pattern+"\n"+PatternLearning.stats(this@OverlayService, pattern)
-            }
-        }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        root.addView(feedbackRow)
+        learningView = TextView(this).apply {
+            text = OnlineOutcomeLearner.status(this@OverlayService)
+            textSize = 11f
+            setTextColor(0xFFB8C7D9.toInt())
+            setPadding(0,6,0,6)
+        }
+        root.addView(learningView)
         root.addView(TextView(this).apply {
             text = "× Закрыть"
             textSize = 12f
@@ -210,6 +203,31 @@ class OverlayService : Service() {
             .show()
     }
 
+    private fun showAnnotation() {
+        val path=getSharedPreferences("binary_overlay",MODE_PRIVATE).getString("last_chart_annotation",null)
+        if(path.isNullOrBlank()) {
+            statusView?.text = "Разметка ещё готовится. Подожди несколько секунд после запуска захвата экрана."
+            return
+        }
+        val bitmap=BitmapFactory.decodeFile(path)
+        if(bitmap==null) {
+            statusView?.text = "Не удалось открыть последний снимок с разметкой."
+            return
+        }
+        val image=ImageView(this).apply {
+            setImageBitmap(bitmap)
+            adjustViewBounds=true
+            scaleType=ImageView.ScaleType.FIT_CENTER
+            setBackgroundColor(0xFF101820.toInt())
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Разметка графика • локальный анализ")
+            .setView(image)
+            .setPositiveButton("Закрыть") { _, _ -> bitmap.recycle() }
+            .setOnCancelListener { bitmap.recycle() }
+            .show()
+    }
+
     private fun saveSelection() {
         getSharedPreferences("binary_overlay", MODE_PRIVATE).edit()
             .putString("selected_pair", PAIRS[pairIndex])
@@ -230,7 +248,7 @@ class OverlayService : Service() {
 
     override fun onDestroy() {
         if (registered) { unregisterReceiver(statusReceiver); registered=false }
-        panel?.let { wm.removeView(it) }; panel=null; statusView=null; signalView=null
+        panel?.let { wm.removeView(it) }; panel=null; statusView=null; signalView=null; learningView=null
         super.onDestroy()
     }
     override fun onBind(intent: Intent?): IBinder? = null
