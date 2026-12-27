@@ -1,11 +1,11 @@
-name: Android signed APK
+name: Android debug APK
 on:
   push:
     branches: [ main ]
   workflow_dispatch:
 
 concurrency:
-  group: android-release-${{ github.ref }}
+  group: android-debug-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -20,21 +20,10 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - name: Restore persistent signing key
-        env:
-          KEYSTORE_B64: ${{ secrets.BINARY_KEYSTORE_BASE64 }}
-        run: |
-          test -n "$KEYSTORE_B64" || (echo "Missing BINARY_KEYSTORE_BASE64 repository secret" && exit 1)
-          echo "$KEYSTORE_B64" | base64 --decode > app/release-keystore.jks
-      - name: Build signed release APK
-        env:
-          BINARY_KEYSTORE_PATH: release-keystore.jks
-          BINARY_KEYSTORE_PASSWORD: ${{ secrets.BINARY_KEYSTORE_PASSWORD }}
-          BINARY_KEY_ALIAS: ${{ secrets.BINARY_KEY_ALIAS }}
-          BINARY_KEY_PASSWORD: ${{ secrets.BINARY_KEY_PASSWORD }}
-        run: gradle assembleRelease
+      - name: Build debug APK
+        run: gradle assembleDebug
       - uses: actions/upload-artifact@v4
         with:
-          name: binary-ai-overlay-signed
-          path: app/build/outputs/apk/release/app-release.apk
+          name: binary-ai-overlay-debug
+          path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
