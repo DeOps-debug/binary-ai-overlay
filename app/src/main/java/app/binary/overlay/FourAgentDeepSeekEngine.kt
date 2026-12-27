@@ -29,14 +29,14 @@ internal object FourAgentDeepSeekEngine {
 """.trimIndent()
 
     private val a3Prompt = """
-Ты Агент 3 — скептик-контрразведчик. Найди основания НЕ входить: ложный пробой, дивергенция (только при реальных индикаторах), близкий сильный уровень, затухание импульса, конфликт структуры/триггера, плохое качество данных. Не выдумывай. Недостаток данных для проверки ключевого риска считай риском. Если Агент 2 заблокировал рынок, material_risk=true.
+Ты Агент 3 — скептик-контрразведчик. Найди основания НЕ входить: ложный пробой, дивергенция (только при реальных индикаторах), близкий сильный уровень, затухание импульса, конфликт структуры/триггера, плохое качество данных. Не выдумывай. Не объявляй риск только из-за недостатка данных или отсутствия фигуры. material_risk=true ТОЛЬКО при конкретном HIGH-риске; при LOW/MEDIUM ставь false и перечисли предостережения.
 Верни только JSON: {"material_risk":true,"risk_level":"LOW|MEDIUM|HIGH","risks":["..."],"counter_direction":"UP|DOWN|NONE","conclusion":"..."}
 """.trimIndent()
 
     private val a4Prompt = """
 Ты Агент 4 — главный судья. Изучи исходные данные и независимые выводы: Агент 1 — техническая структура/свечи/уровни; Агент 2 — графические фигуры и их стадия; Агент 3 — контрразведка рисков. Финал UP, DOWN или SKIP.
 Сопоставляй технический анализ и фигуру: если оба указывают в одну сторону и есть подтверждённый триггер (закрытие за границей фигуры либо ретест), сформируй точку входа. Учитывай фигуры разворота (голова и плечи, двойная/тройная вершина/дно, бриллиант), продолжения (флаг, вымпел, восходящий/нисходящий треугольник, клин) и двусторонние (симметричный треугольник, прямоугольник): для двусторонних направление только после пробоя. Не считай FORMING сигналом.
-ОБЯЗАТЕЛЬНО SKIP, если Агент 2 status=BLOCK или Агент 3 material_risk=true. Также SKIP при неясной паре/таймфрейме, отсутствии подтверждённого триггера, конфликте направлений или недостатке данных. LIMITED не запрещает анализ автоматически: укажи ограничение и снизь уверенность; SKIP при POOR. Не завышай уверенность. Это оценка качества сетапа, не вероятность выигрыша.
+SKIP при явном BLOCK от Агента 2, HIGH material_risk от Агента 3, POOR изображении, конфликте направлений или отсутствии триггера. LIMITED не запрещает сигнал: снизь уверенность. Отсутствие распознанной фигуры само по себе не запрещает технический сетап по тренду, уровням и свечному подтверждению. Не завышай уверенность. Это оценка качества сетапа, не вероятность выигрыша.
 Верни только JSON:
 {"signal":"UP|DOWN|SKIP","confidence":0,"entry_point":"условие или цена, не выдумывай","reason":"короткая строка","agents_log":"суть спора четырёх агентов","action":"BUY|SELL|WAIT","pair_seen":"XXX/YYY|UNKNOWN","timeframe_seen":"...","news_status":"CLEAR|BLOCKED|UNKNOWN","fundamental":"...","market_phase":"...","trend_momentum":"...","structure_levels":"...","candle_price_action":"...","confirmed_blocks":["trend_momentum","structure_levels","candle_price_action"],"trigger":"...","entry_zone":"...","expiry":"...","setup":"...","rule_from_knowledge":"База знаний не подключена","data_quality":"GOOD|LIMITED|POOR","reasons":["..."],"invalidations":["..."],"candidates":[]}
 Для SKIP action=WAIT, UP action=BUY, DOWN action=SELL. Только JSON.
@@ -70,8 +70,9 @@ internal object FourAgentDeepSeekEngine {
         val a4 = request(apiKey, a4Prompt, stage4.toString(), null, null, 650)
         val out = JSONObject(a4.toString())
 
-        val effectiveAgent2Status = if (otcMode) a2.optString("status", "CLEAR").uppercase() else if (!newsFeedVerified || calendarBlocked || volatilityAtrPercent == null) "BLOCK" else a2.optString("status", "BLOCK").uppercase()
-        val skepticRisk = a3.optBoolean("material_risk", true)
+        val figureStatus = a2.optString("status", "CLEAR").uppercase().let { if (it == "BLOCK") "BLOCK" else "CLEAR" }
+        val effectiveAgent2Status = if (calendarBlocked) "BLOCK" else if (!otcMode && !newsFeedVerified) "BLOCK" else figureStatus
+        val skepticRisk = a3.optBoolean("material_risk", false) && a3.optString("risk_level", "MEDIUM").uppercase() == "HIGH"
         val signal = out.optString("signal", "SKIP").uppercase()
         val blockReason = FourAgentVerdictPolicy.blockReason(
             agent2Status = effectiveAgent2Status,
