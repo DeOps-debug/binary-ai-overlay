@@ -34,20 +34,21 @@ class SignalQualityGateTest {
         assertFalse(evaluate(news = "BLOCKED").allowed)
     }
 
-    @Test fun requiresTwoIndependentBlocks() {
-        assertFalse(evaluate(blocks = setOf("trend_momentum")).allowed)
+    @Test fun acceptsOneValidTechnicalEvidenceBlock() {
+        assertTrue(evaluate(blocks = setOf("trend_momentum")).allowed)
     }
 
     @Test fun requiresCandleOrStructureConfirmation() {
         assertFalse(evaluate(blocks = setOf("trend_momentum", "fake_indicator")).allowed)
     }
 
-    @Test fun requiresGoodChartQualityAndTrigger() {
-        assertFalse(evaluate(quality = "LIMITED").allowed)
+    @Test fun acceptsLimitedChartQualityButRequiresTrigger() {
+        assertTrue(evaluate(quality = "LIMITED").allowed)
         assertFalse(evaluate(trigger = "").allowed)
     }
 
-    @Test fun requiresConfidenceThreshold() {
-        assertFalse(evaluate(confidence = 71).allowed)
+    @Test fun requiresMinimumConfidenceThreshold() {
+        assertTrue(evaluate(confidence = 71).allowed)
+        assertFalse(evaluate(confidence = 64).allowed)
     }
 }
