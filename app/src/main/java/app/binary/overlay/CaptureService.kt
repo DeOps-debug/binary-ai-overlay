@@ -126,7 +126,7 @@ class CaptureService : Service() {
                     latestFullScreenBase64=makeFullScreenImage(image)
                     if(frameCount==1L || frameCount%60L==0L) {
                         latestScreenText=recognizeScreenText(image)
-                        latestDetectedPair=extractCurrencyPair(latestScreenText)
+                        extractCurrencyPair(latestScreenText)?.let { latestDetectedPair=it }
                     }
                     val pair=latestDetectedPair ?:getSharedPreferences("binary_overlay",MODE_PRIVATE).getString("selected_pair","EUR/USD")
                     val tf=getSharedPreferences("binary_overlay",MODE_PRIVATE).getString("selected_timeframe","1m")
