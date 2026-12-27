@@ -1,8 +1,12 @@
 package app.binary.overlay
 
 import android.app.Service
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.PixelFormat
+import android.os.Build
 import android.os.IBinder
 import android.view.Gravity
 import android.view.MotionEvent
@@ -15,6 +19,16 @@ class OverlayService : Service() {
     private lateinit var windowManager: WindowManager
     private var panel: View? = null
     private lateinit var params: WindowManager.LayoutParams
+    private var statusView: TextView? = null
+    private var receiverRegistered = false
+
+    private val statusReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action != CaptureService.ACTION_CAPTURE_STATUS) return
+            val status = intent.getStringExtra(CaptureService.EXTRA_STATUS) ?: return
+            statusView?.text = "$status\nСигнал: не рассчитан"
+        }
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -29,12 +43,13 @@ class OverlayService : Service() {
             textSize = 14f
             setTextColor(0xFF72E0B2.toInt())
         })
-        content.addView(TextView(this).apply {
+        statusView = TextView(this).apply {
             text = "Ожидание анализа графика…\nEUR/USD • таймфрейм: авто\nСигнал: нет данных"
             textSize = 13f
             setTextColor(0xFFFFFFFF.toInt())
             setPadding(0, 10, 0, 8)
-        })
+        }
+        content.addView(statusView)
         content.addView(TextView(this).apply {
             text = "× Закрыть"
             textSize = 12f
@@ -51,6 +66,15 @@ class OverlayService : Service() {
         content.setOnTouchListener(DragTouchListener())
         panel = content
         windowManager.addView(content, params)
+
+        val filter = IntentFilter(CaptureService.ACTION_CAPTURE_STATUS)
+        if (Build.VERSION.SDK_INT >= 33) {
+            registerReceiver(statusReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            @Suppress("DEPRECATION")
+            registerReceiver(statusReceiver, filter)
+        }
+        receiverRegistered = true
     }
 
     private inner class DragTouchListener : View.OnTouchListener {
@@ -68,7 +92,7 @@ class OverlayService : Service() {
                 MotionEvent.ACTION_MOVE -> {
                     params.x = startX - (event.rawX - touchX).toInt()
                     params.y = startY + (event.rawY - touchY).toInt()
-                    windowManager.updateViewLayout(panel, params)
+                    panel?.let { windowManager.updateViewLayout(it, params) }
                     return true
                 }
             }
@@ -77,9 +101,15 @@ class OverlayService : Service() {
     }
 
     override fun onDestroy() {
+        if (receiverRegistered) {
+            unregisterReceiver(statusReceiver)
+            receiverRegistered = false
+        }
         panel?.let { windowManager.removeView(it) }
         panel = null
+        statusView = null
         super.onDestroy()
     }
+
     override fun onBind(intent: Intent?): IBinder? = null
 }
