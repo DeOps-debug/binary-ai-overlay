@@ -6,6 +6,64 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 internal object DeepSeekClient {
+    /**
+     * Проверяет ключ и доступность Chat Completions обычным текстовым запросом.
+     * Снимки экрана не отправляются.
+     */
+    fun testConnection(apiKey: String): String {
+        val body = JSONObject()
+            .put("model", "deepseek-flash")
+            .put("messages", JSONArray().put(
+                JSONObject().put("role", "user").put("content", "Ответь одним словом: OK")
+            ))
+            .put("thinking", JSONObject().put("type", "disabled"))
+            .put("max_tokens", 16)
+
+        val connection = (URL("https://api.deepseek.com/chat/completions").openConnection() as HttpURLConnection)
+        try {
+            connection.requestMethod = "POST"
+            connection.connectTimeout = 15000
+            connection.readTimeout = 30000
+            connection.doOutput = true
+            connection.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+            connection.setRequestProperty("Authorization", "Bearer ${apiKey.trim()}")
+            connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+
+            val code = connection.responseCode
+            val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+            val responseText = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+            if (code !in 200..299) {
+                val error = try { JSONObject(responseText).optJSONObject("error") } catch (_: Exception) { null }
+                val detail = error?.optString("message").orEmpty().ifBlank { responseText.take(300) }
+                val providerCode = error?.optString("code").orEmpty()
+                val hint = when (code) {
+                    400, 422 -> "Проверь формат запроса и параметры модели."
+                    401 -> "Ключ неверный, повреждён или отозван. Создай новый ключ в кабинете DeepSeek."
+                    402 -> "Недостаточно средств на балансе API DeepSeek. Проверь Billing/Top up."
+                    403 -> "Запрос отклонён сервисом. Проверь доступ аккаунта."
+                    429 -> "Превышен лимит запросов. Подожди и повтори."
+                    500, 503, 504 -> "Ошибка или перегрузка сервера DeepSeek. Повтори позже."
+                    else -> "Проверь интернет и настройки API."
+                }
+                throw IllegalStateException("HTTP $code${if (providerCode.isNotBlank()) " ($providerCode)" else ""}: $detail. $hint")
+            }
+            val response = JSONObject(responseText)
+            val answer = response.optJSONArray("choices")?.optJSONObject(0)
+                ?.optJSONObject("message")?.optString("content").orEmpty().trim()
+            if (answer.isBlank()) throw IllegalStateException("DeepSeek ответил HTTP 200, но текст ответа пустой. Ответ: ${responseText.take(250)}")
+            val model = response.optString("model", "deepseek-flash")
+            return "ПОДКЛЮЧЕНИЕ УСПЕШНО • HTTP 200 • модель: $model • ответ: ${answer.take(40)}"
+        } catch (e: java.net.SocketTimeoutException) {
+            throw IllegalStateException("Тайм-аут: DeepSeek не ответил за 30 секунд. Проверь интернет или повтори позже.")
+        } catch (e: java.net.UnknownHostException) {
+            throw IllegalStateException("Не удалось найти api.deepseek.com. Проверь интернет, DNS или VPN.")
+        } catch (e: java.net.ConnectException) {
+            throw IllegalStateException("Не удалось подключиться к DeepSeek. Проверь интернет или доступ к api.deepseek.com.")
+        } finally {
+            connection.disconnect()
+        }
+    }
+
     fun forecast(apiKey: String, pair: String, timeframe: String, candleData: String, fullScreenBase64: String, chartBase64: String): JSONObject {
         val baseCurrency = pair.substringBefore("/")
         val quoteCurrency = pair.substringAfter("/", "неизвестно")
