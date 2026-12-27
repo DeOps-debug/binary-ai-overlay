@@ -1,6 +1,6 @@
 package app.binary.overlay
 
-/** Deterministic local safety rules applied after the four model responses. */
+/** Deterministic local rules: block concrete contradictions, not ordinary uncertainty. */
 internal object FourAgentVerdictPolicy {
     fun blockReason(
         agent2Status: String,
@@ -11,14 +11,17 @@ internal object FourAgentVerdictPolicy {
         pair: String,
         trigger: String
     ): String? {
-        if (agent2Status != "CLEAR") return "Агент 2: новостной/волатильностный фильтр заблокировал рынок"
-        if (skepticRisk) return "Агент 3: найден существенный риск"
+        if (agent2Status == "BLOCK") return "Агент 2: обнаружено плохое качество изображения или аномальный рынок"
+        if (skepticRisk) return "Агент 3: обнаружен существенный риск высокого уровня"
         val directionMatches = (judgeSignal == "UP" && technicalDirection == "UP") ||
             (judgeSignal == "DOWN" && technicalDirection == "DOWN")
-        if (!directionMatches) return "Агенты не подтвердили единое направление"
-        if (dataQuality != "GOOD") return "Агент 1: качество данных не GOOD"
-        if (!pair.matches(Regex("[A-Z]{3}/[A-Z]{3}(?: OTC)?"))) return "Валютная пара не подтверждена"
-        if (trigger.isBlank() || trigger.equals("нет", true)) return "Нет конкретного условия входа"
+        if (!directionMatches) return "Технический аналитик и судья не подтвердили единое направление"
+        if (dataQuality == "POOR") return "Агент 1: изображение непригодно для анализа"
+        if (dataQuality != "GOOD" && dataQuality != "LIMITED") return "Качество данных не определено"
+        if (!pair.matches(Regex("[A-Z]{3}/[A-Z]{3}(?: OTC)?"))) return "Не задана корректная валютная пара"
+        if (trigger.isBlank() || trigger.equals("нет", true) || trigger.equals("не определено", true)) {
+            return "Нет конкретного условия входа"
+        }
         return null
     }
 }
