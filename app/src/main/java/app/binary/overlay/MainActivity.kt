@@ -95,6 +95,55 @@ class MainActivity : Activity() {
                 }
             }
         })
+
+        val apiDiagnostic = label(
+            prefs.getString("api_diagnostic", "Проверка API ещё не выполнялась") ?: "Проверка API ещё не выполнялась",
+            13f
+        )
+        root.addView(apiDiagnostic)
+        val testApiButton = Button(this).apply {
+            text = "Проверить подключение к DeepSeek"
+            setOnClickListener {
+                val key = try { SecureKeyStore.read(this@MainActivity).orEmpty() } catch (_: Exception) { "" }
+                if (key.isBlank()) {
+                    val message = "ОШИБКА: API-ключ не найден. Сначала сохрани ключ выше."
+                    apiDiagnostic.text = message
+                    apiStatus.text = "API-ключ не найден"
+                    prefs.edit().putString("api_diagnostic", message).apply()
+                    return@setOnClickListener
+                }
+                isEnabled = false
+                text = "Проверяем подключение…"
+                apiDiagnostic.text = "Отправлен тестовый текстовый запрос. Снимки экрана не отправляются."
+                Thread {
+                    val result = try {
+                        DeepSeekClient.testConnection(key)
+                    } catch (e: Exception) {
+                        "ОШИБКА ПОДКЛЮЧЕНИЯ: " + (e.message ?: e.javaClass.simpleName)
+                    }
+                    prefs.edit().putString("api_diagnostic", result).apply()
+                    runOnUiThread {
+                        apiDiagnostic.text = result
+                        apiStatus.text = if (result.startsWith("ПОДКЛЮЧЕНИЕ УСПЕШНО")) {
+                            "DeepSeek API подключён"
+                        } else {
+                            "DeepSeek API: ошибка — подробности ниже"
+                        }
+                        isEnabled = true
+                        text = "Проверить подключение к DeepSeek"
+                    }
+                }.start()
+            }
+        }
+        root.addView(testApiButton)
+        root.addView(Button(this).apply {
+            text = "Скопировать результат проверки"
+            setOnClickListener {
+                val clipboard = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                clipboard.setPrimaryClip(android.content.ClipData.newPlainText("DeepSeek API diagnostic", apiDiagnostic.text))
+                apiStatus.text = "Результат проверки скопирован"
+            }
+        })
         root.addView(label("Модель: deepseek-flash с анализом изображения графика. Каждый запрос отправляется только после нажатия кнопки ПРОГНОЗИРОВАТЬ.", 12f))
         root.addView(label("Важно: при запросе DeepSeek отправляется снимок экрана и отдельная область графика. На снимке могут быть видны баланс и данные аккаунта — закрой их или проверь экран перед нажатием.", 12f))
         root.addView(Button(this).apply {
