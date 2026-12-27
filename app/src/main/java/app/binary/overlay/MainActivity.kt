@@ -6,53 +6,69 @@ import android.media.projection.MediaProjectionManager
 import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
+import android.view.View
 import android.widget.Button
 import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.SeekBar
 import android.widget.TextView
 
 class MainActivity : Activity() {
     private val captureRequest = 4102
     private lateinit var regionLabel: TextView
+    private lateinit var prefs: android.content.SharedPreferences
+    private val values = mutableMapOf<String, Int>()
+    private val labels = mutableMapOf<String, TextView>()
+    private val bars = mutableMapOf<String, SeekBar>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        prefs = getSharedPreferences("binary_overlay", MODE_PRIVATE)
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(32, 48, 32, 32)
+            setPadding(32, 36, 32, 32)
             setBackgroundColor(0xFF101827.toInt())
         }
         fun label(value: String, size: Float = 16f) = TextView(this).apply {
             text = value
             textSize = size
             setTextColor(0xFFFFFFFF.toInt())
-            setPadding(0, 12, 0, 12)
+            setPadding(0, 10, 0, 8)
         }
         root.addView(label("BINARY AI OVERLAY", 25f))
-        root.addView(label("Бета 0.2 • Pocket Option • демо-тестирование"))
-        root.addView(label("Приложение не открывает сделки. Захват экрана начинается только после разрешения Android."))
-        root.addView(label("ОБЛАСТЬ АНАЛИЗА ГРАФИКА", 16f))
+        root.addView(label("Бета 0.3 • демо-тестирование"))
+        root.addView(label("Приложение не открывает сделки. Захват экрана — только после разрешения Android."))
+        root.addView(label("ГРАНИЦЫ ОБЛАСТИ ГРАФИКА", 17f))
+        root.addView(label("Настрой края зоны так, чтобы внутри оставался график, а кнопки и панели брокера были снаружи.", 13f))
         regionLabel = label("")
         root.addView(regionLabel)
-        fun regionButton(title: String, key: String) {
-            root.addView(Button(this).apply {
-                text = title
-                setOnClickListener {
-                    getSharedPreferences("binary_overlay", MODE_PRIVATE).edit()
-                        .putString("chart_region", key).apply()
-                    updateRegionLabel()
-                }
-            })
-        }
-        regionButton("Стандартная область", "standard")
-        regionButton("Верхняя часть экрана", "upper")
-        regionButton("Нижняя часть экрана", "lower")
-        root.addView(label("Это предварительная настройка прямоугольной зоны. Она не распознаёт свечи и не формирует торговые сигналы."))
+
+        addSlider(root, "left", "Левая граница", 0, 35, 12)
+        addSlider(root, "right", "Правая граница", 65, 100, 88)
+        addSlider(root, "top", "Верхняя граница", 0, 40, 20)
+        addSlider(root, "bottom", "Нижняя граница", 60, 100, 82)
+
+        root.addView(Button(this).apply {
+            text = "Сохранить область"
+            setOnClickListener {
+                prefs.edit().putString("chart_region", "custom")
+                    .putFloat("region_left", values["left"]!! / 100f)
+                    .putFloat("region_right", values["right"]!! / 100f)
+                    .putFloat("region_top", values["top"]!! / 100f)
+                    .putFloat("region_bottom", values["bottom"]!! / 100f).apply()
+                updateRegionLabel()
+            }
+        })
+        root.addView(Button(this).apply {
+            text = "Сбросить к стандартной области"
+            setOnClickListener { setPreset("standard") }
+        })
+        root.addView(label("Это настройка прямоугольника, а не распознавание свечей. Проценты красного и зелёного цвета не являются торговым сигналом.", 12f))
         root.addView(Button(this).apply {
             text = "Разрешить плавающее окно"
             setOnClickListener {
                 if (!Settings.canDrawOverlays(this@MainActivity)) {
-                    startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                        Uri.parse("package:$packageName")))
+                    startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
                 } else startOverlay()
             }
         })
@@ -60,8 +76,7 @@ class MainActivity : Activity() {
             text = "Запустить оверлей"
             setOnClickListener {
                 if (Settings.canDrawOverlays(this@MainActivity)) startOverlay()
-                else startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                    Uri.parse("package:$packageName")))
+                else startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
             }
         })
         root.addView(Button(this).apply {
@@ -71,18 +86,72 @@ class MainActivity : Activity() {
                 startActivityForResult(manager.createScreenCaptureIntent(), captureRequest)
             }
         })
-        setContentView(root)
+        val scroll = ScrollView(this).apply { addView(root) }
+        setContentView(scroll)
+        loadValues()
+        updateRegionLabel()
+    }
+
+    private fun addSlider(root: LinearLayout, key: String, title: String, min: Int, max: Int, default: Int) {
+        val titleView = TextView(this).apply {
+            textSize = 14f
+            setTextColor(0xFFFFFFFF.toInt())
+            setPadding(0, 8, 0, 0)
+        }
+        labels[key] = titleView
+        root.addView(titleView)
+        val bar = SeekBar(this).apply {
+            this.max = max - min
+            progress = (prefs.getInt("region_$key", default).coerceIn(min, max) - min)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                    values[key] = min + progress
+                    titleView.text = "$title: ${values[key]}%"
+                }
+                override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+                override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+            })
+        }
+        values[key] = min + bar.progress
+        titleView.text = "$title: ${values[key]}%"
+        bars[key] = bar
+        root.addView(bar)
+    }
+
+    private fun loadValues() {
+        val defaults = mapOf("left" to 12, "right" to 88, "top" to 20, "bottom" to 82)
+        defaults.forEach { (key, value) ->
+            val saved = prefs.getInt("region_$key", value)
+            values[key] = saved
+            bars[key]?.progress = saved - when (key) {
+                "left" -> 0
+                "right" -> 65
+                "top" -> 0
+                else -> 60
+            }
+        }
+    }
+
+    private fun setPreset(name: String) {
+        val preset = when (name) {
+            "upper" -> listOf(10, 90, 12, 65)
+            "lower" -> listOf(10, 90, 35, 90)
+            else -> listOf(12, 88, 20, 82)
+        }
+        val keys = listOf("left", "right", "top", "bottom")
+        val mins = listOf(0, 65, 0, 60)
+        keys.forEachIndexed { index, key ->
+            values[key] = preset[index]
+            bars[key]?.progress = preset[index] - mins[index]
+        }
+        prefs.edit().putString("chart_region", name).apply()
         updateRegionLabel()
     }
 
     private fun updateRegionLabel() {
-        val region = getSharedPreferences("binary_overlay", MODE_PRIVATE)
-            .getString("chart_region", "standard")
-        regionLabel.text = "Выбрано: " + when (region) {
-            "upper" -> "верхняя часть"
-            "lower" -> "нижняя часть"
-            else -> "стандартная центральная область"
-        }
+        regionLabel.text = if (prefs.getString("chart_region", "standard") == "custom") {
+            "Сохранена пользовательская область"
+        } else "Выбрана стандартная область"
     }
 
     private fun startOverlay() {
