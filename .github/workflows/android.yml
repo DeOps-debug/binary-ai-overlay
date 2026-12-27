@@ -3,7 +3,7 @@ on:
   pull_request:
     branches: [ v5-development ]
   push:
-    branches: [ main, ai-vision-learning, v5-development, v5-candle-vision-fix, v5-four-agent-integration, v5-economic-calendar, v5-otc-mode ]
+    branches: [ main, ai-vision-learning, v5-development, v5-candle-vision-fix, v5-four-agent-integration, v5-economic-calendar, v5-otc-mode, v5-pattern-entry-engine ]
   workflow_dispatch:
 
 concurrency:
