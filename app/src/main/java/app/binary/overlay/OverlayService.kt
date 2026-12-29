@@ -133,10 +133,6 @@ class OverlayService : Service() {
                 }
             }
         })
-        root.addView(Button(this).apply {
-            text = "АНАЛИЗ OTC • M1/M5"
-            setOnClickListener { runOtcAnalysis() }
-        })
         signalView = TextView(this).apply {
             text = "НЕТ СИГНАЛА"
             textSize = 23f
@@ -195,56 +191,6 @@ class OverlayService : Service() {
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(statusReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
         else { @Suppress("DEPRECATION") registerReceiver(statusReceiver, filter) }
         registered = true
-    }
-
-    private fun runOtcAnalysis() {
-        val prefs = getSharedPreferences("binary_overlay", MODE_PRIVATE)
-        val now = System.currentTimeMillis()
-        val last = prefs.getLong("otc_last_request_ms", 0L)
-        if (now - last < 60_000L) {
-            statusView?.text = "Пауза между OTC-запросами: подожди ${((60_000L - (now-last))/1000L).coerceAtLeast(1)} сек."
-            return
-        }
-        val utc = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).apply {
-            timeZone = java.util.TimeZone.getTimeZone("UTC")
-        }.format(java.util.Date(now))
-        val savedDay = prefs.getString("otc_request_day_utc", "")
-        val usedToday = if (savedDay == utc) prefs.getInt("otc_requests_today", 0) else 0
-        if (usedToday >= 20) {
-            statusView?.text = "Дневной лимит приложения достигнут (20 анализов). Оставляем запас бесплатному лимиту OTCFeed."
-            return
-        }
-        val pair = PAIRS[pairIndex]
-        prefs.edit().putLong("otc_last_request_ms", now).putString("otc_request_day_utc", utc).putInt("otc_requests_today", usedToday + 1).apply()
-        signalView?.text = "ЗАГРУЗКА OTC…"
-        signalView?.setTextColor(0xFFFFD166.toInt())
-        statusView?.text = "Получаю закрытые свечи Pocket Option OTC для $pair • M1/M5…"
-        Thread {
-            val outcome = try { OTCSignalClient.analyze(pair) } catch (e: Exception) { null to (e.message ?: e.javaClass.simpleName) }
-            android.os.Handler(android.os.Looper.getMainLooper()).post {
-                val data = outcome.first
-                if (data == null) {
-                    signalView?.text = "НЕТ ДАННЫХ"
-                    signalView?.setTextColor(0xFFFFD166.toInt())
-                    statusView?.text = "OTCFeed: ${outcome.second}\nСигнал не сформирован. Проверь интернет или повтори позже."
-                    return@post
-                }
-                signalView?.text = when (data.signal) { "CALL" -> "CALL • ВВЕРХ"; "PUT" -> "PUT • ВНИЗ"; else -> "WAIT • ПРОПУСТИТЬ" }
-                signalView?.setTextColor(when (data.signal) { "CALL" -> 0xFF55E6A5.toInt(); "PUT" -> 0xFFFF7777.toInt(); else -> 0xFFFFD166.toInt() })
-                statusView?.text = buildString {
-                    append("POCKET OPTION OTC • ${data.pair}\n")
-                    append("Оценка модели: ${data.confidence}% (не вероятность выигрыша)\n")
-                    append("Экспирация-ориентир: ${data.expiry}\n")
-                    append("Тренд M1/M5: ${data.trend} • RSI: ${data.rsi}\n")
-                    append("Свечей: M1 ${data.barsM1} / M5 ${data.barsM5}\n")
-                    append("Последняя свеча: ${data.asOf}\n")
-                    append(data.label)
-                    if (data.reasons.isNotEmpty()) { append("\nПричины:\n"); append(data.reasons.joinToString("\n") { "• " + it }) }
-                    append("\nИсточник: OTCFeed. Только закрытые свечи. Сверяй котировки с графиком Pocket Option.")
-                    append("\nЭто аналитическая оценка, не гарантия результата. Сделки приложение не открывает.")
-                }
-            }
-        }.start()
     }
 
     private fun updatePairLabel() {
