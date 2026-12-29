@@ -221,13 +221,13 @@ class OverlayService : Service() {
         statusView?.text = "Получаю закрытые свечи Pocket Option OTC для $pair • M1/M5…"
         Thread {
             val outcome = try { OTCSignalClient.analyze(pair) } catch (e: Exception) { null to (e.message ?: e.javaClass.simpleName) }
-            runOnUiThread {
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
                 val data = outcome.first
                 if (data == null) {
                     signalView?.text = "НЕТ ДАННЫХ"
                     signalView?.setTextColor(0xFFFFD166.toInt())
                     statusView?.text = "OTCFeed: ${outcome.second}\nСигнал не сформирован. Проверь интернет или повтори позже."
-                    return@runOnUiThread
+                    return@post
                 }
                 signalView?.text = when (data.signal) { "CALL" -> "CALL • ВВЕРХ"; "PUT" -> "PUT • ВНИЗ"; else -> "WAIT • ПРОПУСТИТЬ" }
                 signalView?.setTextColor(when (data.signal) { "CALL" -> 0xFF55E6A5.toInt(); "PUT" -> 0xFFFF7777.toInt(); else -> 0xFFFFD166.toInt() })
