@@ -36,6 +36,7 @@ class OverlayService : Service() {
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density + 0.5f).toInt()
     private lateinit var params: WindowManager.LayoutParams
     private var signalView: TextView? = null
+    private var otcView: TextView? = null
     private var candidateView: TextView? = null
     private var pairButton: Button? = null
     private var frameButton: Button? = null
@@ -137,6 +138,15 @@ class OverlayService : Service() {
             setPadding(2, 3, 2, 5)
         }
         root.addView(signalView)
+        otcView = TextView(this).apply {
+            text = "OTC M1/M5: не проверено"
+            textSize = 11f
+            maxLines = 2
+            setTextColor(0xFFB8C7D9.toInt())
+            setPadding(2, 0, 2, 4)
+        }
+        root.addView(otcView)
+
         candidateView = TextView(this).apply {
             text = "Ожидание сценариев входа…"
             textSize = 12f
@@ -217,7 +227,14 @@ class OverlayService : Service() {
             setOnClickListener { showDetails() }
         }, LinearLayout.LayoutParams(0, dp(44), 0.72f))
         root.addView(actions)
-
+        root.addView(Button(this).apply {
+            text = "ПОЛУЧИТЬ OTC СИГНАЛ • M1/M5"
+            textSize = 10f
+            setTextColor(0xFFFFFFFF.toInt())
+            backgroundTintList = ColorStateList.valueOf(0xFF315B78.toInt())
+            minHeight = dp(38)
+            setOnClickListener { requestOtcSignal() }
+        })
         params = WindowManager.LayoutParams(
             dp(244),
             WindowManager.LayoutParams.WRAP_CONTENT,
@@ -235,6 +252,54 @@ class OverlayService : Service() {
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(statusReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
         else { @Suppress("DEPRECATION") registerReceiver(statusReceiver, filter) }
         registered = true
+    }
+
+    private fun requestOtcSignal() {
+        val prefs = getSharedPreferences("binary_overlay", MODE_PRIVATE)
+        val now = System.currentTimeMillis()
+        val last = prefs.getLong("otc_last_request_ms", 0L)
+        if (now - last < 60_000L) {
+            otcView?.text = "OTC: пауза ${((60_000L - (now-last))/1000L).coerceAtLeast(1)} сек."
+            return
+        }
+        val utcDay = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).apply {
+            timeZone = java.util.TimeZone.getTimeZone("UTC")
+        }.format(java.util.Date(now))
+        val savedDay = prefs.getString("otc_request_day_utc", "")
+        val used = if (savedDay == utcDay) prefs.getInt("otc_requests_today", 0) else 0
+        if (used >= 20) {
+            otcView?.text = "OTC: дневной лимит приложения — 20 проверок. Попробуй завтра (UTC)."
+            return
+        }
+        val pair = PAIRS[pairIndex]
+        prefs.edit().putLong("otc_last_request_ms", now).putString("otc_request_day_utc", utcDay).putInt("otc_requests_today", used + 1).apply()
+        otcView?.text = "OTC: получаю закрытые свечи $pair M1/M5…"
+        Thread {
+            val outcome = try { OTCSignalClient.analyze(pair) } catch (e: Exception) { null to (e.message ?: e.javaClass.simpleName) }
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                val data = outcome.first
+                if (data == null) {
+                    otcView?.text = "OTC: НЕТ ДАННЫХ • ${outcome.second}"
+                    lastStatusMessage = "OTCFeed: ${outcome.second}\nСигнал не сформирован. Устаревшие или неполные данные блокируются."
+                    return@post
+                }
+                val direction = when (data.signal) { "CALL" -> "CALL • ВВЕРХ"; "PUT" -> "PUT • ВНИЗ"; else -> "WAIT • ПРОПУСТИТЬ" }
+                otcView?.text = "OTC M1/M5 • $direction • ${data.confidence}% оценка"
+                otcView?.setTextColor(when (data.signal) { "CALL" -> 0xFF55E6A5.toInt(); "PUT" -> 0xFFFF7777.toInt(); else -> 0xFFFFD166.toInt() })
+                lastStatusMessage = buildString {
+                    append("POCKET OPTION OTC • ${data.pair}\n")
+                    append("Сигнал: $direction\n")
+                    append("Оценка модели: ${data.confidence}% (не вероятность выигрыша)\n")
+                    append("Экспирация-ориентир: ${data.expiry}\n")
+                    append("Тренд M1/M5: ${data.trend} • RSI: ${data.rsi}\n")
+                    append("Закрытых свечей: M1 ${data.barsM1} / M5 ${data.barsM5}\n")
+                    append("Последняя свеча: ${data.asOf}\n${data.label}\n")
+                    if (data.reasons.isNotEmpty()) append("Причины:\n" + data.reasons.joinToString("\n") { "• " + it } + "\n")
+                    append("Источник: OTCFeed. Только закрытые свечи. Сверяй котировки с графиком Pocket Option.\n")
+                    append("Аналитическая оценка, не гарантия результата. Сделки приложение не открывает.")
+                }
+            }
+        }.start()
     }
 
     private fun createReopenHandle() {
