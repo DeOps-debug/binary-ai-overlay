@@ -71,54 +71,82 @@ class MainActivity : Activity() {
             setOnClickListener { setPreset("standard") }
         })
         root.addView(label("Для анализа выбери только область свечного графика. Панели, шкалы и индикаторы брокера исключи из области.", 12f))
-        root.addView(label("DEEPSEEK API", 18f))
-        root.addView(label("Вставь API-ключ из кабинета DeepSeek. Ключ хранится на устройстве в зашифрованном виде и не попадает в GitHub.", 13f))
+        root.addView(label("OPENROUTER • ЕДИНЫЙ AI-ПРОВАЙДЕР", 18f))
+        root.addView(label("Все четыре агента анализируют график через OpenRouter. На телефоне остаются только захват и обрезка изображения; OCR, свечные модели, индикаторы, фигуры и принятие решения выполняются ИИ.", 13f))
         val apiKeyInput = EditText(this).apply {
-            hint = "DeepSeek API key"
+            hint = "OpenRouter API key (sk-or-...)"
             setSingleLine(true)
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
             setTextColor(0xFFFFFFFF.toInt())
             setHintTextColor(0xFF9AA7B8.toInt())
         }
         root.addView(apiKeyInput)
-        val apiStatus = label(if (SecureKeyStore.read(this).isNullOrBlank()) "API-ключ не добавлен" else "API-ключ сохранён на устройстве")
+        val apiStatus = label(if (SecureKeyStore.read(this).isNullOrBlank()) "OpenRouter API-ключ не добавлен" else "OpenRouter API-ключ сохранён в Android Keystore")
         root.addView(apiStatus)
         root.addView(Button(this).apply {
-            text = "Сохранить DeepSeek API-ключ"
+            text = "Сохранить OpenRouter API-ключ"
             setOnClickListener {
                 val key = apiKeyInput.text?.toString()?.trim().orEmpty()
-                if (key.length < 12) {
-                    apiStatus.text = "Проверь API-ключ: значение слишком короткое"
+                if (key.length < 12 || !key.startsWith("sk-or-")) {
+                    apiStatus.text = "Проверь ключ OpenRouter: ожидается ключ sk-or-…"
                 } else {
                     SecureKeyStore.save(this@MainActivity, key)
                     apiKeyInput.setText("")
-                    apiStatus.text = "API-ключ зашифрованно сохранён на устройстве"
+                    apiStatus.text = "OpenRouter API-ключ сохранён в зашифрованном виде"
                 }
             }
         })
-
+        root.addView(Button(this).apply {
+            text = "Получить ключ OpenRouter"
+            setOnClickListener {
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://openrouter.ai/keys")))
+            }
+        })
+        root.addView(label("МОДЕЛЬ ДЛЯ ВСЕХ 4 АГЕНТОВ", 16f))
+        val modelInput = EditText(this).apply {
+            hint = "anthropic/claude-sonnet-4.5"
+            setSingleLine(true)
+            setText(prefs.getString("openrouter_model", "anthropic/claude-sonnet-4.5"))
+            setTextColor(0xFFFFFFFF.toInt())
+            setHintTextColor(0xFF9AA7B8.toInt())
+        }
+        root.addView(modelInput)
+        root.addView(Button(this).apply {
+            text = "Сохранить модель"
+            setOnClickListener {
+                val model = modelInput.text?.toString()?.trim().orEmpty()
+                if (!model.contains("/") || model.length < 5) {
+                    apiStatus.text = "Укажи ID модели OpenRouter в формате provider/model"
+                } else {
+                    prefs.edit().putString("openrouter_model", model).apply()
+                    apiStatus.text = "Модель сохранена: $model"
+                }
+            }
+        })
         val apiDiagnostic = label(
-            prefs.getString("api_diagnostic", "Проверка API ещё не выполнялась") ?: "Проверка API ещё не выполнялась",
+            prefs.getString("api_diagnostic", "Проверка OpenRouter ещё не выполнялась") ?: "Проверка OpenRouter ещё не выполнялась",
             13f
         )
         root.addView(apiDiagnostic)
-        val testApiButton = Button(this).apply {
-            text = "Проверить подключение к DeepSeek"
+        root.addView(Button(this).apply {
+            text = "ПРОВЕРИТЬ ПОДКЛЮЧЕНИЕ OPENROUTER"
             setOnClickListener {
                 val key = try { SecureKeyStore.read(this@MainActivity).orEmpty() } catch (_: Exception) { "" }
+                val model = modelInput.text?.toString()?.trim().orEmpty()
                 if (key.isBlank()) {
-                    val message = "ОШИБКА: API-ключ не найден. Сначала сохрани ключ выше."
-                    apiDiagnostic.text = message
-                    apiStatus.text = "API-ключ не найден"
-                    prefs.edit().putString("api_diagnostic", message).apply()
+                    apiDiagnostic.text = "ОШИБКА: сначала добавь OpenRouter API-ключ."
+                    return@setOnClickListener
+                }
+                if (!model.contains("/")) {
+                    apiDiagnostic.text = "ОШИБКА: укажи модель в формате provider/model."
                     return@setOnClickListener
                 }
                 isEnabled = false
-                text = "Проверяем подключение…"
-                apiDiagnostic.text = "Отправлен тестовый текстовый запрос. Снимки экрана не отправляются."
+                text = "Проверяем OpenRouter…"
+                apiDiagnostic.text = "Отправляем короткий тестовый запрос выбранной модели. Скриншот не отправляется."
                 Thread {
                     val result = try {
-                        DeepSeekClient.testConnection(key)
+                        OpenRouterClient.testConnection(key, model)
                     } catch (e: Exception) {
                         "ОШИБКА ПОДКЛЮЧЕНИЯ: " + (e.message ?: e.javaClass.simpleName)
                     }
@@ -126,27 +154,26 @@ class MainActivity : Activity() {
                     runOnUiThread {
                         apiDiagnostic.text = result
                         apiStatus.text = if (result.startsWith("ПОДКЛЮЧЕНИЕ УСПЕШНО")) {
-                            "DeepSeek API подключён"
+                            "OpenRouter подключён • $model"
                         } else {
-                            "DeepSeek API: ошибка — подробности ниже"
+                            "OpenRouter не подключён — смотри диагностику ниже"
                         }
                         isEnabled = true
-                        text = "Проверить подключение к DeepSeek"
+                        text = "ПРОВЕРИТЬ ПОДКЛЮЧЕНИЕ OPENROUTER"
                     }
                 }.start()
             }
-        }
-        root.addView(testApiButton)
+        })
         root.addView(Button(this).apply {
             text = "Скопировать результат проверки"
             setOnClickListener {
                 val clipboard = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                clipboard.setPrimaryClip(android.content.ClipData.newPlainText("DeepSeek API diagnostic", apiDiagnostic.text))
+                clipboard.setPrimaryClip(android.content.ClipData.newPlainText("OpenRouter diagnostic", apiDiagnostic.text))
                 apiStatus.text = "Результат проверки скопирован"
             }
         })
-        root.addView(label("Модель: deepseek-flash. Локальный фильтр, распознавание фигур и ручная обратная связь сокращают лишние API-запросы. Автопоиск сначала анализирует график локально и обращается к DeepSeek только при обнаружении перспективного сетапа.", 12f))
-        root.addView(label("Важно: при запросе DeepSeek отправляется снимок экрана и отдельная область графика. На снимке могут быть видны баланс и данные аккаунта — закрой их или проверь экран перед нажатием.", 12f))
+        root.addView(label("Схема общения: агент 1 (техника) и агент 2 (графические фигуры) анализируют один и тот же кадр; агент 3 получает оба отчёта и ищет контраргументы; агент 4 получает исходный контекст и все три отчёта, спорит с ними и выносит итоговый вердикт. Все четыре запроса проходят через OpenRouter.", 12f))
+        root.addView(label("Важно: снимок брокера и область графика отправляются в выбранную модель OpenRouter. Перед запуском закрой баланс и личные данные. Совместимость модели с изображениями обязательна.", 12f))
         root.addView(Button(this).apply {
             text = "Разрешить плавающее окно"
             setOnClickListener {
